@@ -1,0 +1,43 @@
+# Build outputs (each sub-project has its own .gitignore too; this catches root-level debris)
+**/.gradle/
+**/.kotlin/
+**/.pio/
+
+# Scratch/debug files generated during development sessions
+*.log
+device_list.log
+procs.txt
+ps.txt
+status.txt
+commit.log
+gitroot.log
+gitroot2.log
+pkg_check.log
+build3.log
+build4.log
+build_output2.txt
+
+# Virtual envs
+.esphome-venv/
+
+# Third-party cloned reference repos - not ours to redistribute, keep local only
+/ola-s1-mods-main/
+/ola-s1-pro-gen1-reference/
+
+# Decompiled/analysis artifacts from reverse-engineering investigation (large, not source)
+/.apk-analysis/
+S1ModsPro-v1.8.2.apk
+s1-key.zip
+
+# Python venvs and extraction scratch accidentally left under .agents/tasks
+**/venv/
+**/extracted/
+.agents/tasks/*.log
+.agents/tasks/*/*.log
+.agents/tasks/*/*.txt
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

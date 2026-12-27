@@ -1,0 +1,69 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "HIGH",
+      "location": "design.md section 3.2 (AdminGate.check())",
+      "problem": "The AdminGate.check() snippet does not compile/does not do what the prose claims: hex(\"...\") resolves to the String-identity overload so PASSWORD_HASH is inferred as String (prose says ByteArray), and check() calls hex(PASSWORD_HASH).let { PASSWORD_HASH }, which is a no-op that discards its receiver.",
+      "fix": "Replace with a single consistent representation, e.g. `private const val PASSWORD_HASH_HEX = \"...\"` and `fun check(input: String): Boolean = hex(sha256(input)) == PASSWORD_HASH_HEX`, removing the broken hex(String) overload and the dead `.let{}`."
+    },
+    {
+      "id": 2,
+      "severity": "HIGH",
+      "location": "design.md section 2.4 (D3 APK sourcing)",
+      "problem": "D3 is resolved (SAF file picker) but the design never states the precondition this creates: the installer's whole purpose is removing the S1Mods dependency, yet it silently assumes the APK is already reachable on the phone without saying how it gets there.",
+      "fix": "Add an explicit precondition/non-goal statement to section 2.4: s1-installer assumes the s1-key-lite APK is already present on the phone (e.g. via USB/file-sync/browser download) before the app is opened; transferring the APK onto the phone is not a feature this app implements."
+    },
+    {
+      "id": 3,
+      "severity": "MEDIUM",
+      "location": "design.md section 1.2 (MainActivity.onCreate change)",
+      "problem": "Design adds an unconditional BleKeyService.startService(this) call to every MainActivity.onCreate(), which is broader than the one gap identified (fresh install, before first boot/command) and changes app-open behavior beyond what F1.1 requires, with no explicit call-out that this is an intended scope addition.",
+      "fix": "Scope the call to the actual gap, e.g. only call startService when LiteCommandCenter has not yet been initialized in this process, or explicitly document and justify the broader always-on-open behavior as a deliberate, called-out addition."
+    },
+    {
+      "id": 4,
+      "severity": "MEDIUM",
+      "location": "design.md section 2.3 (manual IP-entry fallback field)",
+      "problem": "A free-text manual IP entry field is introduced for s1-installer with no validation rule specified before the value is used to open a socket/build the gRPC :authority header, and it is not represented in the InstallState Failed cases.",
+      "fix": "Either drop the manual IP field (not required by F2.2) or specify a validation rule, e.g. an IPv4 dotted-quad regex gating the Connect button, with no socket attempt on invalid input."
+    },
+    {
+      "id": 5,
+      "severity": "MEDIUM",
+      "location": "design.md section 3.2 (AdminGate password placeholder)",
+      "problem": "The placeholder password 's1admin' is documented as something the owner should replace, but no build-time guard or check enforces this, risking the ADB terminal (no scope-down, arbitrary shell) shipping with a known default password.",
+      "fix": "Add a build-time/startup check (e.g. a test or init-block assertion) that fails loudly if PASSWORD_HASH_HEX still equals the hash of the literal placeholder string."
+    },
+    {
+      "id": 6,
+      "severity": "MEDIUM",
+      "location": "design.md section 1.4 (failure logging via center.updateBle(bleError=...))",
+      "problem": "The debug-only fallback of surfacing Doze-whitelist failures through center.updateBle(bleError = ...) writes into the same LiteUiState.bleError field MainActivity renders for real BLE connectivity errors (verified in MainActivity.kt/BleKeyService.kt), creating a UX conflict between unrelated failure classes even in debug builds.",
+      "fix": "Remove the BuildConfig.DEBUG branch entirely; log whitelist failures only via Log.w, never through the bleError UI state field, fully decoupling Feature 1 from BLE error reporting as the design already intends functionally."
+    },
+    {
+      "id": 7,
+      "severity": "NIT",
+      "location": "design.md section 1.5 (testability)",
+      "problem": "The integration test for the BleKeyService.onCreate() call site is conditional/non-committal, which could be misread as a committed test.",
+      "fix": "State plainly that no integration test is added for the onCreate call site, only DozeWhitelist's pure logic is unit-tested."
+    },
+    {
+      "id": 8,
+      "severity": "NIT",
+      "location": "design.md section 3.6 (export filename)",
+      "problem": "Export filename uses a raw epoch millisecond timestamp while the file body uses a human-readable format, an inconsistency.",
+      "fix": "Use the same human-readable timestamp format for the suggested filename."
+    },
+    {
+      "id": 9,
+      "severity": "NIT",
+      "location": "design.md section 2.1/2.2 (GrpcWire.kt hand-kept copy)",
+      "problem": "The design cites a 'short code comment' as the anti-drift mechanism for the duplicated GrpcWire.kt but never states its content or location.",
+      "fix": "Specify the exact comment text to place at the top of the copied file pointing back at the original."
+    }
+  ],
+  "reviewDoc": "d:\\Ola s1 pro key\\.agents\\tasks\\s1-doze-installer-adbterm\\design-review.md"
+}

@@ -1,0 +1,7 @@
+{
+  "task_id": "task-s1-doze-installer-adbterm",
+  "task_description": "Three additive features for the Ola S1 Pro BLE-key project, per the approved design at .agents/tasks/s1-doze-installer-adbterm/design.md: (1) s1-key-lite self-whitelists its own package against Android Doze/App Standby on every real startup, via the existing gRPC-loopback ExecuteADBCommand RPC, fail-soft and log-only on failure; (2) a new standalone Android app, s1-installer, replicates only the narrow ADB-key-injection + install mechanism from the third-party S1Mods app (hotspot IPv4 sweep, gRPC-loopback key push + bind-mount, dadb ADB connect, install), removing the dependency on S1Mods for installing/updating s1-key-lite; (3) a hidden, password-gated ADB terminal inside s1-key-lite (long-press the app bar title), reusing the same gRPC-loopback RPC to run arbitrary shell commands with an in-memory log and a text-file export. All three features are independent of each other and of the existing BLE/HMAC/GATT/CAN code paths, which must remain unmodified.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

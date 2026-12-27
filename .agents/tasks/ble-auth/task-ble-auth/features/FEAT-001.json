@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "s1-key-lite app side of BLE auth (plan.md items 1 to 4). Independent of FEAT-002. Protocol constants, auth package (KeyVault, KeyAuthEngine, PairingSession, AuthGate), AdvertTokenTracker, IdleConnectionPolicy, GATT/service/UI wiring, banner removal, and all new unit tests.",
+  "status": "completed",
+  "steps": [
+    "Follow plan.md items 1, 2, 3 and 4 exactly (design.md sections 2, 4, 5, 6, 13 are the spec); commit after each item builds.",
+    "Item 1: Protocol.kt constants, COMMAND_SIZE 1 to 17, advert builder/parser; new test/ProtocolTest.kt.",
+    "Item 2: auth/KeyVault.kt and auth/KeyAuthEngine.kt ported from s1-key (no counter, 16-byte tag, verify takes Mac, clearAddress); KeyAuthEngineTest and KeyVaultTest including known-answer vectors.",
+    "Item 3: AuthGate, PairingSession, AdvertTokenTracker, IdleConnectionPolicy; AuthGateTest (including lockout-recovery re-pair case) and IdleConnectionPolicyTest (fake-clock/fake-delay idle-timeout cases a to f).",
+    "Item 4: wire BleGattServerManager, BleKeyService (ACTION_PAIR, shouldOpenPairing), ViewModel, LiteUiState/LiteCommandCenter, MainActivity (remove banner), strings.xml; update LiteCommandCenterTest; add BleKeyServiceTest.",
+    "Do not touch bridge/*, TestSequenceRunner.kt, command execute wiring."
+  ],
+  "acceptance_criteria": [
+    "From d:/Ola s1 pro key/s1-key-lite, .\\gradlew.bat testDebugUnitTest assembleDebug assembleRelease succeeds.",
+    "New tests exist and pass: ProtocolTest, KeyAuthEngineTest, KeyVaultTest, AuthGateTest (lockout-recovery case included), IdleConnectionPolicyTest (fake clock), BleKeyServiceTest.",
+    "Command characteristic requires 17 bytes; BleGattServerManager replies with the real gate result before running the command.",
+    "Only ACTION_PAIR opens the pairing window; null/boot/sticky starts do not.",
+    "No TEST_BUILD_BANNER or test_build_banner remains in s1-key-lite."
+  ],
+  "verification": [
+    "cd 'd:/Ola s1 pro key/s1-key-lite'; .\\gradlew.bat testDebugUnitTest assembleDebug assembleRelease"
+  ],
+  "blocked_reason": null,
+  "findings": "All of plan.md items 1-4 done in s1-key-lite; testDebugUnitTest assembleDebug assembleRelease pass (all tests green, both APKs built). Wire format for FEAT-002: Command = 17 bytes opcode||tag16 with response; Challenge read (offset 0 only) returns 16-byte nonce, zero-filled when the address is locked out or rate limited; Pairing read returns 0x01||key32 only to the first reader while the 0x11 advert is confirmed; confirm opcode 0x70 signed with the pairing key; advert manufacturer data company 0xFFFF, state 0x10+3-byte hint / 0x11 / 0x12. Deviations from the text of the plan: (1) AuthGate is built in BleKeyService and passed into BleGattServerManager (needed for the onState/notification wiring); (2) KeyAuthEngine.issueChallenge also returns zeros while the address is locked out (required by the lockout-recovery test spec, a locked-out bystander gets a zero Challenge); (3) FileKeyVault replaces via java.nio Files.move(ATOMIC_MOVE, REPLACE_EXISTING) instead of File.renameTo (renameTo can fail on Windows/with an existing target), with an injectable rename function for the failure test; (4) the UI 'paired' flag is now keyProvisioned, and MainActivity shows 'Pairing mode: hold Lock on the key for 5 s' while pairingOpen. KeystoreKeyVault is not unit tested (hardware only). Hardware-only checks remain per design section 15 item 7 (advert accepted by head unit at 29 bytes, 33-byte long read, Keystore path, fob address stability). Gradle on this machine takes about 10 minutes wall time through the tool terminal because output is garbled; read results from the build dir instead."
+}

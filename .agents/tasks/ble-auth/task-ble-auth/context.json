@@ -1,0 +1,33 @@
+{
+  "project_type": "Two independent codebases: Kotlin Android app (s1-key-lite, Compose UI, BLE GATT server foreground service, Android 10 head unit) and PlatformIO Arduino C++ firmware for XIAO ESP32-C6 (esp32-key-remote)",
+  "language": "Kotlin (app), C++ (fob)",
+  "build_system": "Gradle wrapper (gradlew.bat on Windows PowerShell) in d:/Ola s1 pro key/s1-key-lite; PlatformIO (pio) with pioarduino 55.03.312-1, NimBLE-Arduino 2.6.1 in d:/Ola s1 pro key/esp32-key-remote. platformio.ini must not change.",
+  "test_framework": "JUnit 4 + Robolectric (already in app/build.gradle.kts); no fob test framework (compile-only plus AUTH_SELFTEST macro)",
+  "build_command": "app: from d:/Ola s1 pro key/s1-key-lite run .\\gradlew.bat assembleDebug assembleRelease; fob: from d:/Ola s1 pro key/esp32-key-remote run pio run",
+  "test_command": "from d:/Ola s1 pro key/s1-key-lite: .\\gradlew.bat testDebugUnitTest assembleDebug assembleRelease. Fob: pio run (compile only, no flashing, no hardware).",
+  "verification_instructions": "Run the app command; all unit tests and both APK builds must pass. Run pio run (and once with PLATFORMIO_BUILD_FLAGS=-DAUTH_SELFTEST, then clear it) and confirm it compiles. Hardware behavior cannot be verified here; the final report must list the hardware-only checks (design.md section 15 item 7).",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "Windows PowerShell; terminal output can be garbled by echo, prefer dedicated file tools for reading/searching. No hardware, no flashing. Do not touch bridge/*, TestSequenceRunner.kt, or platformio.ini. Do not log keys, nonces or tags.",
+  "contribution_requirements": "No README/AGENTS/CONTRIBUTING files exist for these two projects beyond esp32-key-remote/README.md. design.md at d:/Ola s1 pro key/.agents/tasks/ble-auth/design.md is authoritative; plan.md in the same folder lists ordered items.",
+  "key_patterns": "Pure-Kotlin decision logic with injected clock/rng/vault so it runs in JVM tests; AuthGate takes one lock and fires onState after releasing it; engine methods @Synchronized; s1-key (sibling project) KeyAuthEngine/KeyVault/KeyAuthEngineTest are the port/test patterns; fob uses a single-run setup() state machine with LED helpers and NVS Preferences namespace s1key.",
+  "relevant_files": [
+    "d:/Ola s1 pro key/.agents/tasks/ble-auth/design.md",
+    "d:/Ola s1 pro key/.agents/tasks/ble-auth/plan.md",
+    "d:/Ola s1 pro key/s1-key/app/src/main/java/com/example/auth/KeyAuthEngine.kt",
+    "d:/Ola s1 pro key/s1-key/app/src/main/java/com/example/auth/KeyVault.kt",
+    "d:/Ola s1 pro key/s1-key/app/src/test/java/com/example/KeyAuthEngineTest.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/model/Protocol.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/ble/BleGattServerManager.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/ble/BleKeyService.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/ui/S1KeyLiteViewModel.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/model/LiteUiState.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/LiteCommandCenter.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/java/com/example/s1keylite/MainActivity.kt",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/main/res/values/strings.xml",
+    "d:/Ola s1 pro key/s1-key-lite/app/src/test/java/com/example/s1keylite/LiteCommandCenterTest.kt",
+    "d:/Ola s1 pro key/esp32-key-remote/src/config.h",
+    "d:/Ola s1 pro key/esp32-key-remote/src/main.cpp",
+    "d:/Ola s1 pro key/esp32-key-remote/README.md"
+  ],
+  "directory_structure": "s1-key-lite/app/src/main/java/com/example/s1keylite/{ble,bridge,model,ui}, tests in app/src/test/java/com/example/s1keylite (new package auth/ to be created under main). esp32-key-remote/src/{config.h,main.cpp} (+ new auth.h/auth.cpp), README.md, platformio.ini. s1-key is a sibling reference project, do not modify."
+}

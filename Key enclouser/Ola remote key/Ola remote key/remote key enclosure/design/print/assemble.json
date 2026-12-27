@@ -1,0 +1,257 @@
+{
+ "plates": [
+  {
+   "plate_name": "OSTYX remote key fob",
+   "need_arrange": true,
+   "objects": [
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/tray.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      0
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/lid.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      1
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/lid_inlay.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      1
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_unlock.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      2
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_unlock_inlay.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      2
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_lock.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      3
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_lock_inlay.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      3
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_seat.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      4
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/key_seat_inlay.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      4
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/block.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      5
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/block_pipes.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      5
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/badge.stl",
+     "count": 1,
+     "filaments": [
+      1
+     ],
+     "assemble_index": [
+      6
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    },
+    {
+     "path": "/home/ostyx/workspace/remote key enclosure/design/stl/badge_inlay.stl",
+     "count": 1,
+     "filaments": [
+      2
+     ],
+     "assemble_index": [
+      6
+     ],
+     "pos_x": [
+      0
+     ],
+     "pos_y": [
+      0
+     ],
+     "pos_z": [
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,7 +1,0 @@
-{
-  "task_id": "task-ble-auth",
-  "task_description": "Add one-time invisible pairing (Pair tap + 5 s Lock hold) and per-press HMAC-SHA256 challenge-response to the s1-key-lite Android app and the ESP32-C6 fob, per design.md rev 5, including the WriteFailed retry fix.",
-  "status": "pending",
-  "feature_order": ["FEAT-001", "FEAT-002"],
-  "blocked_reason": null
-}

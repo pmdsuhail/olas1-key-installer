@@ -22,18 +22,32 @@ val MonoFamily = FontFamily(
   Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
-/** Monospace style with tabular lining numerals for aligned metrics, voltages, temps, cycles, and IDs. */
+/** Monospace style with tabular lining numerals for version numbers, voltages, temps, cycles, and IDs. */
 fun monoStyle(
   sizeSp: Float = 13f,
   weight: FontWeight = FontWeight.Medium,
-  lineHeightSp: Float = sizeSp * 1.35f,
+  lineHeightSp: Float = sizeSp * 1.38f,
 ): TextStyle = TextStyle(
   fontFamily = MonoFamily,
   fontWeight = weight,
   fontSize = sizeSp.sp,
   lineHeight = lineHeightSp.sp,
   fontFeatureSettings = "tnum",
-  letterSpacing = (-0.01).sp,
+  letterSpacing = (-0.015).sp,
+)
+
+/** Sans-serif tabular-nums helper for clean automotive numeric KPIs. */
+fun numericSansStyle(
+  sizeSp: Float = 16f,
+  weight: FontWeight = FontWeight.SemiBold,
+  lineHeightSp: Float = sizeSp * 1.25f,
+): TextStyle = TextStyle(
+  fontFamily = SansFamily,
+  fontWeight = weight,
+  fontSize = sizeSp.sp,
+  lineHeight = lineHeightSp.sp,
+  fontFeatureSettings = "tnum",
+  letterSpacing = (-0.025 * sizeSp).sp,
 )
 
 val AppTypography = Typography(
@@ -41,60 +55,61 @@ val AppTypography = Typography(
     fontFamily = SansFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 28.sp,
-    lineHeight = 32.sp,
-    letterSpacing = (-0.7).sp,
+    lineHeight = 34.sp,
+    letterSpacing = (-0.7).sp, // -0.025em
   ),
   headlineSmall = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 22.sp,
     lineHeight = 28.sp,
-    letterSpacing = (-0.55).sp,
+    letterSpacing = (-0.55).sp, // -0.025em
   ),
   titleLarge = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 18.sp,
     lineHeight = 24.sp,
-    letterSpacing = (-0.45).sp,
+    letterSpacing = (-0.45).sp, // -0.025em
   ),
   titleMedium = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 15.sp,
     lineHeight = 20.sp,
-    letterSpacing = (-0.3).sp,
+    letterSpacing = (-0.375).sp, // -0.025em
   ),
   titleSmall = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.SemiBold,
-    fontSize = 13.sp,
+    fontSize = 13.5.sp,
     lineHeight = 18.sp,
-    letterSpacing = (-0.2).sp,
+    letterSpacing = (-0.34).sp, // -0.025em
   ),
   bodyLarge = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 14.sp,
-    lineHeight = 20.sp,
+    lineHeight = 21.sp,
   ),
   bodyMedium = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 13.sp,
-    lineHeight = 18.sp,
+    lineHeight = 19.sp,
   ),
   bodySmall = TextStyle(
     fontFamily = SansFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 12.sp,
-    lineHeight = 16.sp,
+    lineHeight = 17.sp,
   ),
   labelLarge = TextStyle(
     fontFamily = SansFamily,
-    fontWeight = FontWeight.Medium,
+    fontWeight = FontWeight.SemiBold,
     fontSize = 13.sp,
     lineHeight = 18.sp,
+    letterSpacing = (-0.15).sp,
   ),
   labelMedium = TextStyle(
     fontFamily = SansFamily,
@@ -104,9 +119,9 @@ val AppTypography = Typography(
   ),
   labelSmall = TextStyle(
     fontFamily = SansFamily,
-    fontWeight = FontWeight.Medium,
+    fontWeight = FontWeight.SemiBold,
     fontSize = 11.sp,
     lineHeight = 14.sp,
-    letterSpacing = 0.2.sp,
+    letterSpacing = 0.1.sp,
   ),
 )

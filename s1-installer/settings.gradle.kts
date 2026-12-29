@@ -25,6 +25,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "S1 Installer"
+rootProject.name = "Ola Key Manager"
 
 include(":app")

@@ -62,19 +62,7 @@ import com.example.s1installer.ui.components.SecondaryActionButton
 import com.example.s1installer.ui.components.SectionHeader
 import com.example.s1installer.ui.components.SkeletonBlock
 import com.example.s1installer.ui.components.StatusBadge
-import com.example.s1installer.ui.theme.AccentEmeraldBorder
-import com.example.s1installer.ui.theme.AccentEmeraldBright
-import com.example.s1installer.ui.theme.AccentEmeraldSubtle
-import com.example.s1installer.ui.theme.BgCanvas
-import com.example.s1installer.ui.theme.BgElevated
-import com.example.s1installer.ui.theme.BgSurface
-import com.example.s1installer.ui.theme.BorderHairline
-import com.example.s1installer.ui.theme.DividerSubtle
-import com.example.s1installer.ui.theme.StatusCrimson
-import com.example.s1installer.ui.theme.StatusCrimsonBorder
-import com.example.s1installer.ui.theme.TextMuted
-import com.example.s1installer.ui.theme.TextPrimary
-import com.example.s1installer.ui.theme.TextSecondary
+import com.example.s1installer.ui.theme.MoveOsThemePalette
 import com.example.s1installer.ui.theme.monoStyle
 
 private val SETTINGS_SHORTCUTS = listOf(
@@ -102,11 +90,11 @@ fun HealthToolsTab(
   onTakeScreenshot: () -> Unit,
   onClearScreenshot: () -> Unit,
   onExportReport: () -> Unit,
-  onOpenConsole: () -> Unit,
   onApplyServMode: () -> Unit,
   onRebootDashboard: () -> Unit,
   onOpenSetting: (String, String) -> Unit,
 ) {
+  val palette = MoveOsThemePalette
   val context = LocalContext.current
   var showRebootConfirm by remember { mutableStateOf(false) }
   var advancedExpanded by remember { mutableStateOf(false) }
@@ -115,49 +103,33 @@ fun HealthToolsTab(
   var propSearch by remember { mutableStateOf("") }
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    // Customer Actions
     HairlineCard {
-      SectionHeader("Dashboard Actions")
+      SectionHeader("Scooter Actions")
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         SecondaryActionButton(
-          label = if (isTakingScreenshot) "Capturing..." else "Screenshot",
+          label = if (isTakingScreenshot) "Saving..." else "Screenshot",
           onClick = onTakeScreenshot,
           enabled = isConnected && !isTakingScreenshot,
           icon = AppIcons.Camera,
           modifier = Modifier.weight(1f),
         )
         SecondaryActionButton(
-          label = "Export Report",
+          label = "Save Report",
           onClick = onExportReport,
           icon = AppIcons.FileText,
           modifier = Modifier.weight(1f),
         )
       }
       Spacer(Modifier.height(8.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        SecondaryActionButton(
-          label = "Open Console",
-          onClick = onOpenConsole,
-          icon = AppIcons.Terminal,
-          modifier = Modifier.weight(1f),
-        )
-        SecondaryActionButton(
-          label = "Apply serv Mode",
-          onClick = onApplyServMode,
-          enabled = isConnected,
-          icon = AppIcons.Wrench,
-          modifier = Modifier.weight(1f),
-        )
-      }
-      Spacer(Modifier.height(8.dp))
       SecondaryActionButton(
-        label = "Reboot Dashboard",
+        label = "Restart Scooter Screen",
         onClick = { showRebootConfirm = true },
         enabled = isConnected,
         icon = AppIcons.Power,
-        contentColor = StatusCrimson,
-        borderColor = StatusCrimsonBorder,
+        contentColor = palette.destructiveFg,
+        borderColor = palette.destructiveBorder,
+        containerColor = palette.destructiveBg.copy(alpha = if (isConnected) 0.6f else 0.25f),
         modifier = Modifier.fillMaxWidth(),
       )
       if (isTakingScreenshot) {
@@ -166,9 +138,8 @@ fun HealthToolsTab(
       }
     }
 
-    // 9 Android Settings Shortcuts
     HairlineCard {
-      SectionHeader("Head-Unit Settings Shortcuts")
+      SectionHeader("Scooter Settings")
       Spacer(Modifier.height(10.dp))
       SETTINGS_SHORTCUTS.chunked(3).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -177,9 +148,9 @@ fun HealthToolsTab(
               modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(BgElevated)
-                .border(1.dp, BorderHairline, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.bgElevated)
+                .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp))
                 .clickable(enabled = isConnected) { onOpenSetting(label, action) }
                 .padding(horizontal = 6.dp),
               contentAlignment = Alignment.Center,
@@ -187,7 +158,7 @@ fun HealthToolsTab(
               Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isConnected) TextPrimary else TextMuted,
+                color = if (isConnected) palette.textPrimary else palette.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -197,43 +168,48 @@ fun HealthToolsTab(
       }
     }
 
-    // Collapsible Advanced System & Developer Diagnostics
     HairlineCard {
       Row(
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(min = 48.dp)
-          .clip(RoundedCornerShape(8.dp))
+          .clip(RoundedCornerShape(12.dp))
           .clickable { advancedExpanded = !advancedExpanded },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text("Advanced System & Developer Diagnostics", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-          Text("CAN/gRPC probe, MoveOS services & getprop inspector", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+          Text("More Info", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+          Text("System checks, server info & service tools", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
         }
         Icon(
           if (advancedExpanded) AppIcons.ChevronDown else AppIcons.ChevronRight,
           contentDescription = null,
-          tint = TextSecondary,
+          tint = palette.textSecondary,
           modifier = Modifier.size(18.dp),
         )
       }
 
       AnimatedVisibility(visible = advancedExpanded, enter = expandVertically(), exit = shrinkVertically()) {
         Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          HorizontalDivider(color = DividerSubtle)
+          HorizontalDivider(color = palette.dividerSubtle)
+          SecondaryActionButton(
+            label = "Apply Service Mode",
+            onClick = onApplyServMode,
+            enabled = isConnected,
+            icon = AppIcons.Wrench,
+            modifier = Modifier.fillMaxWidth(),
+          )
           if (snapshot == null) {
-            Text("Connect to the scooter and refresh Health to inspect head-unit internals.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text("Connect to the scooter and refresh Health to see detailed system info.", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
           } else {
-            // CAN & Head Unit Probe
-            Text("CAN & Head Unit Probe", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+            Text("CAN & Head Unit Probe", style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
             KeyValueRow("MoveOS (GetSwVersion)", snapshot.canGrpc.swVersion.ifBlank { snapshot.device.moveOsVersion.ifBlank { "Awaiting gRPC" } })
             KeyValueRow("Build ID", snapshot.device.buildId.ifBlank { "--" })
             KeyValueRow("Android / API", "${snapshot.device.androidVersion.ifBlank { "?" }} (API ${snapshot.device.apiLevel.ifBlank { "?" }})")
             KeyValueRow("RAM", snapshot.ram?.let { "${it.usedMb}/${it.totalMb} MB (cache ${it.cachedMb} MB)" } ?: "--")
-            KeyValueRow("gRPC :50005", if (snapshot.canGrpc.grpc50005Reachable) "Reachable" else "Unreachable", valueColor = if (snapshot.canGrpc.grpc50005Reachable) AccentEmeraldBright else StatusCrimson)
-            KeyValueRow("ADB :5555", if (snapshot.canGrpc.adb5555Reachable) "Reachable" else "Closed", valueColor = if (snapshot.canGrpc.adb5555Reachable) AccentEmeraldBright else TextMuted)
+            KeyValueRow("gRPC :50005", if (snapshot.canGrpc.grpc50005Reachable) "Reachable" else "Unreachable", valueColor = if (snapshot.canGrpc.grpc50005Reachable) palette.connectedFg else palette.destructiveFg)
+            KeyValueRow("ADB :5555", if (snapshot.canGrpc.adb5555Reachable) "Reachable" else "Closed", valueColor = if (snapshot.canGrpc.adb5555Reachable) palette.connectedFg else palette.textMuted)
             KeyValueRow("vcan0", "${if (snapshot.canGrpc.vcan0Up) "UP" else "DOWN"} (${snapshot.canGrpc.vcan0Flags.ifBlank { "n/a" }})")
             KeyValueRow("cansend", snapshot.canGrpc.cansendPath.ifBlank { "Not found" })
             KeyValueRow("Scooter Mode", snapshot.canGrpc.scooterMode.ifBlank { snapshot.device.scooterMode.ifBlank { "--" } })
@@ -244,22 +220,21 @@ fun HealthToolsTab(
             KeyValueRow("SELinux / Display", "${snapshot.device.selinux.ifBlank { "?" }} · ${snapshot.device.displayResolution.ifBlank { "?" }}")
 
             if (snapshot.storage.isNotEmpty()) {
-              HorizontalDivider(color = DividerSubtle)
-              Text("Storage Partitions", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+              HorizontalDivider(color = palette.dividerSubtle)
+              Text("Storage Partitions", style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
               snapshot.storage.forEach { p ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(p.mountPoint, style = monoStyle(12f, FontWeight.SemiBold), color = TextPrimary)
-                    Text("${p.used} / ${p.size} (${p.usePercent}%)", style = monoStyle(11.5f), color = TextSecondary)
+                    Text(p.mountPoint, style = monoStyle(12f, FontWeight.SemiBold), color = palette.textPrimary)
+                    Text("${p.used} / ${p.size} (${p.usePercent}%)", style = monoStyle(11.5f), color = palette.textSecondary)
                   }
                   HairlineProgressBar(fraction = p.usePercent / 100f)
                 }
               }
             }
 
-            // Filterable MoveOS services
-            HorizontalDivider(color = DividerSubtle)
-            Text("MoveOS Services (${snapshot.services.size})", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+            HorizontalDivider(color = palette.dividerSubtle)
+            Text("MoveOS Services (${snapshot.services.size})", style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               ServiceFilter.entries.forEach { f ->
                 FilterPill(label = f.label, selected = serviceFilter == f, onClick = { serviceFilter = f })
@@ -279,8 +254,8 @@ fun HealthToolsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                  Text(svc.name, style = monoStyle(11.5f), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(if (svc.pid.isNotBlank()) "PID ${svc.pid} · ${svc.category}" else svc.category, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                  Text(svc.name, style = monoStyle(11.5f), color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(if (svc.pid.isNotBlank()) "PID ${svc.pid} · ${svc.category}" else svc.category, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
                 }
                 StatusBadge(
                   label = if (svc.running) "Running" else "Stopped",
@@ -289,9 +264,8 @@ fun HealthToolsTab(
               }
             }
 
-            // Searchable & grouped getprop list
-            HorizontalDivider(color = DividerSubtle)
-            Text("Properties Inspector (${snapshot.properties.size})", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+            HorizontalDivider(color = palette.dividerSubtle)
+            Text("Properties Inspector (${snapshot.properties.size})", style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               PropertyGroup.entries.forEach { g ->
                 FilterPill(label = g.label, selected = propGroup == g, onClick = { propGroup = g })
@@ -300,15 +274,16 @@ fun HealthToolsTab(
             OutlinedTextField(
               value = propSearch,
               onValueChange = { propSearch = it },
-              placeholder = { Text("Filter key or value", color = TextMuted) },
+              placeholder = { Text("Filter key or value", color = palette.textMuted) },
               singleLine = true,
-              textStyle = monoStyle(12f).copy(color = TextPrimary),
-              shape = RoundedCornerShape(8.dp),
+              textStyle = monoStyle(12f).copy(color = palette.textPrimary),
+              shape = RoundedCornerShape(12.dp),
               colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = BorderHairline,
-                unfocusedBorderColor = BorderHairline,
-                focusedContainerColor = BgCanvas,
-                unfocusedContainerColor = BgCanvas,
+                focusedBorderColor = palette.accent,
+                unfocusedBorderColor = palette.borderHairline,
+                focusedContainerColor = palette.bgElevated,
+                unfocusedContainerColor = palette.bgElevated,
+                cursorColor = palette.accent,
               ),
               modifier = Modifier.fillMaxWidth(),
             )
@@ -323,7 +298,7 @@ fun HealthToolsTab(
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .clip(RoundedCornerShape(6.dp))
+                  .clip(RoundedCornerShape(8.dp))
                   .clickable {
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cb.setPrimaryClip(ClipData.newPlainText(entry.key, "${entry.key}=${entry.value}"))
@@ -334,12 +309,12 @@ fun HealthToolsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                  Text(entry.key, style = monoStyle(11f, FontWeight.Medium), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(entry.value.ifBlank { "(empty)" }, style = monoStyle(10.5f), color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                  Text(entry.key, style = monoStyle(11f, FontWeight.Medium), color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(entry.value.ifBlank { "(empty)" }, style = monoStyle(10.5f), color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Icon(AppIcons.Copy, contentDescription = "Copy", tint = TextMuted, modifier = Modifier.size(14.dp))
+                Icon(AppIcons.Copy, contentDescription = "Copy", tint = palette.textMuted, modifier = Modifier.size(14.dp))
               }
-              HorizontalDivider(color = DividerSubtle)
+              HorizontalDivider(color = palette.dividerSubtle)
             }
           }
         }
@@ -349,19 +324,19 @@ fun HealthToolsTab(
 
   if (showRebootConfirm) {
     AlertDialog(
-      containerColor = BgSurface,
-      titleContentColor = TextPrimary,
-      textContentColor = TextSecondary,
+      containerColor = palette.bgSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
       onDismissRequest = { showRebootConfirm = false },
-      title = { Text("Reboot dashboard?") },
-      text = { Text("This restarts the scooter's Android head unit. Temporary RAM ADB bind-mounts will clear until reconnected.") },
+      title = { Text("Restart scooter screen?") },
+      text = { Text("This restarts your scooter's screen. You'll need to reconnect after it turns back on.") },
       confirmButton = {
         TextButton(onClick = {
           showRebootConfirm = false
           onRebootDashboard()
-        }) { Text("Reboot", color = StatusCrimson) }
+        }) { Text("Restart", color = palette.destructiveFg) }
       },
-      dismissButton = { TextButton(onClick = { showRebootConfirm = false }) { Text("Cancel", color = TextSecondary) } },
+      dismissButton = { TextButton(onClick = { showRebootConfirm = false }) { Text("Cancel", color = palette.textSecondary) } },
     )
   }
 
@@ -373,24 +348,24 @@ fun HealthToolsTab(
     ) {
       Surface(
         modifier = Modifier.fillMaxWidth().padding(20.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = BgSurface,
-        border = BorderStroke(1.dp, BorderHairline),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.bgSurface,
+        border = BorderStroke(1.dp, palette.borderHairline),
       ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Dashboard Screenshot", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            TextButton(onClick = onClearScreenshot) { Text("Close", color = TextSecondary) }
+            Text("Scooter Screen", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+            TextButton(onClick = onClearScreenshot) { Text("Close", color = palette.textSecondary) }
           }
           if (bmp != null) {
             Image(
               bitmap = bmp.asImageBitmap(),
-              contentDescription = "Scooter dashboard screenshot",
+              contentDescription = "Scooter screen capture",
               contentScale = ContentScale.FillWidth,
-              modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, BorderHairline, RoundedCornerShape(8.dp)),
+              modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp)),
             )
           } else {
-            Text("Unable to decode PNG data.", style = MaterialTheme.typography.bodySmall, color = StatusCrimson)
+            Text("Couldn't display the screenshot.", style = MaterialTheme.typography.bodySmall, color = palette.destructiveFg)
           }
         }
       }
@@ -404,20 +379,21 @@ private fun FilterPill(
   selected: Boolean,
   onClick: () -> Unit,
 ) {
+  val palette = MoveOsThemePalette
   Box(
     modifier = Modifier
       .heightIn(min = 48.dp)
-      .clip(RoundedCornerShape(8.dp))
-      .background(if (selected) AccentEmeraldSubtle else BgCanvas)
-      .border(1.dp, if (selected) AccentEmeraldBorder else BorderHairline, RoundedCornerShape(8.dp))
+      .clip(RoundedCornerShape(999.dp))
+      .background(if (selected) palette.accentSoft else palette.bgElevated)
+      .border(1.dp, if (selected) palette.accentBorder else palette.borderHairline, RoundedCornerShape(999.dp))
       .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp),
+      .padding(horizontal = 14.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       label,
       style = MaterialTheme.typography.labelSmall,
-      color = if (selected) AccentEmeraldBright else TextSecondary,
+      color = if (selected) palette.accent else palette.textSecondary,
       maxLines = 1,
     )
   }

@@ -4,6 +4,7 @@ import android.util.Base64
 import com.example.s1installer.grpc.GrpcWire
 import com.example.s1installer.model.BatteryHalInfo
 import com.example.s1installer.model.CanGrpcInfo
+import com.example.s1installer.model.CanProbeResult
 import com.example.s1installer.model.DeviceInfo
 import com.example.s1installer.model.DiagnosticSnapshot
 import com.example.s1installer.model.NetworkBluetoothInfo
@@ -41,6 +42,24 @@ fun parsePackageLines(out: String): List<RawPackageEntry> =
       RawPackageEntry(packageName = line.substring(eq + 1).trim(), apkPath = line.substring(8, eq))
     }
   }.toList()
+
+private val CANDUMP_LINE_REGEX = Regex("""\b([0-9A-Fa-f]{3})\s+\[[0-8]]""")
+
+/**
+ * Pure parser for `candump` text lines such as `vcan0  120   [8]  01 02 03 04 05 06 07 08`.
+ * Returns `(totalFrameCount, matchedBatteryCanIds)`.
+ */
+fun parseCandumpOutput(out: String): Pair<Int, List<String>> {
+  var frames = 0
+  val seenBatteryIds = LinkedHashSet<Int>()
+  out.lineSequence().forEach { raw ->
+    val match = CANDUMP_LINE_REGEX.find(raw.trim()) ?: return@forEach
+    frames++
+    val id = match.groupValues[1].toIntOrNull(16) ?: return@forEach
+    if (id in GrpcWire.BATTERY_CAN_IDS) seenBatteryIds.add(id)
+  }
+  return frames to seenBatteryIds.sorted().map { "0x%03X".format(it) }
+}
 
 /**
  * Push-pubkey + bind-mount + dadb-connect + install + live diagnostics client against the scooter's
@@ -91,6 +110,16 @@ echo "bound ${'$'}T"
       dadb.install(apkFile)
     }
     "Success"
+  }
+
+  /** Creates/loads the pairing key strictly on IO and unlocks the scooter link. */
+  suspend fun unlockAdbWithStoredKey(): Boolean = withContext(Dispatchers.IO) {
+    unlockAdb(keyStore.getOrCreate().second)
+  }
+
+  /** Loads the public key text strictly on IO. */
+  suspend fun publicKeyAsync(): String = withContext(Dispatchers.IO) {
+    keyStore.getOrCreate().second
   }
 
   fun publicKey(): String = keyStore.getOrCreate().second
@@ -395,7 +424,8 @@ echo "bound ${'$'}T"
   }
 
   fun fetchNetworkBluetoothInfo(): NetworkBluetoothInfo {
-    val wifiIp = safeShell("ip -4 addr show wlan0 | grep -m1 inet | awk '{print \$2}'").substringBefore('/').trim()
+    val ipOut = safeShell("ip -4 addr show wlan0")
+    val wifiIp = Regex("""inet\s+(\d+\.\d+\.\d+\.\d+)""").find(ipOut)?.groupValues?.get(1).orEmpty()
     val ssid = safeShell("dumpsys wifi | grep -m1 'mWifiInfo SSID:'").substringAfter("SSID:", "").substringBefore(",").trim().trim('"')
     val wifiState = if (wifiIp.isNotBlank()) "Connected" else safeShell("getprop wifi.interface").ifBlank { "Offline" }
     val btProp = safeShell("settings get global bluetooth_on").trim()
@@ -465,9 +495,82 @@ echo "bound ${'$'}T"
   }
 
   /**
+   * Attempts a short, read-only live CAN check against the scooter's loopback daemon
+   * (`CanDumpStream` on port 50005), falling back to `candump vcan0` via shell if available.
+   * Strictly honest: reports frame counts and observed battery CAN IDs without guessing
+   * unverified cell/SoH decoding formulas.
+   */
+  fun probeLiveCan(canGrpc: CanGrpcInfo): CanProbeResult {
+    val ip = host ?: return CanProbeResult(statusMessage = "Not connected")
+    if (canGrpc.grpc50005Reachable) {
+      val streamSample = try {
+        Socket().use { socket ->
+          socket.connect(InetSocketAddress(ip, GrpcWire.PORT), 1_500)
+          socket.soTimeout = 1_800
+          GrpcWire.probeCanDumpStreamOverSocket(socket, maxMessages = 60, maxDurationMs = 1_800L)
+        }
+      } catch (_: Exception) {
+        null
+      }
+      if (streamSample != null && streamSample.streamResponded && streamSample.messageCount > 0) {
+        val idsNote = if (streamSample.seenBatteryIds.isNotEmpty()) {
+          "Battery IDs seen: ${streamSample.seenBatteryIds.joinToString(", ")}"
+        } else {
+          "Live frames received (detailed battery decoding not available yet)"
+        }
+        return CanProbeResult(
+          active = true,
+          source = "Live CAN stream",
+          frameCount = streamSample.messageCount,
+          durationMs = streamSample.durationMs,
+          seenBatteryIds = streamSample.seenBatteryIds,
+          statusMessage = idsNote,
+        )
+      }
+    }
+
+    // Read-only fallback via candump on vcan0 (if installed on head unit)
+    val start = System.currentTimeMillis()
+    val candumpOut = safeShell("which candump >/dev/null 2>&1 && timeout 2 candump -n 40 vcan0 2>/dev/null || true", 5_000)
+    val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+    if (candumpOut.isNotBlank()) {
+      val parsed = parseCandumpOutput(candumpOut)
+      if (parsed.first > 0) {
+        val idsNote = if (parsed.second.isNotEmpty()) {
+          "Battery IDs seen: ${parsed.second.joinToString(", ")}"
+        } else {
+          "Live frames received (detailed battery decoding not available yet)"
+        }
+        return CanProbeResult(
+          active = true,
+          source = "vcan0 capture",
+          frameCount = parsed.first,
+          durationMs = elapsed,
+          seenBatteryIds = parsed.second,
+          statusMessage = idsNote,
+        )
+      }
+    }
+
+    val message = when {
+      canGrpc.vcan0Up -> "CAN interface is on, but no live frames arrived during the check"
+      canGrpc.grpc50005Reachable -> "Connected, but live CAN stream did not send frames"
+      else -> "Live CAN check unavailable right now"
+    }
+    return CanProbeResult(
+      active = false,
+      source = if (canGrpc.vcan0Up) "vcan0" else "",
+      frameCount = 0,
+      durationMs = elapsed,
+      seenBatteryIds = emptyList(),
+      statusMessage = message,
+    )
+  }
+
+  /**
    * Collects one complete live snapshot from the connected scooter.
-   * Strictly honors data honesty: only maps real readings exposed by Android HAL / sysfs / gRPC,
-   * leaving BMS/CAN/VHAL/TPMS-only metrics as null.
+   * Strictly honors data honesty: only maps real readings exposed by the scooter system,
+   * leaving unavailable vehicle metrics as null.
    */
   fun fetchFullSnapshot(): DiagnosticSnapshot {
     val device = fetchDeviceInfo()
@@ -477,6 +580,7 @@ echo "bound ${'$'}T"
     val thermals = fetchThermalZones()
     val networkBt = fetchNetworkBluetoothInfo()
     val canGrpc = fetchCanGrpcInfo()
+    val canProbe = probeLiveCan(canGrpc)
     val services = fetchServices()
     val props = fetchProperties()
     val battery = fetchBatteryHalInfo()
@@ -525,6 +629,7 @@ echo "bound ${'$'}T"
       thermals = thermals,
       networkBt = networkBt,
       canGrpc = canGrpc,
+      canProbe = canProbe,
       services = services,
       properties = props,
       battery = battery,

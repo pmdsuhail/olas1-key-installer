@@ -82,6 +82,15 @@ data class CanGrpcInfo(
   val scooterMode: String = "",
 )
 
+data class CanProbeResult(
+  val active: Boolean = false,
+  val source: String = "",
+  val frameCount: Int = 0,
+  val durationMs: Long = 0L,
+  val seenBatteryIds: List<String> = emptyList(),
+  val statusMessage: String = "Not checked yet",
+)
+
 data class ServiceStatus(
   val name: String,
   val running: Boolean,
@@ -143,13 +152,13 @@ data class SafetyCheckItem(
 )
 
 /**
- * Customer-facing vehicle telemetry summary.
- * Strictly honest: any BMS/CAN/VHAL/TPMS field not exposed by stock Android head-unit ADB stays null
- * so the UI renders "Awaiting BMS/CAN" / "Awaiting VHAL" / "Awaiting TPMS" instead of fabricated data.
+ * Rider-facing scooter health summary.
+ * Only displays real readings available from the connected scooter;
+ * unavailable values remain null so the UI never shows made-up numbers.
  */
 data class VehicleHealthSummary(
   val profileName: String = "Ola S1 Pro",
-  val profileDetail: String = "MoveOS Head Unit",
+  val profileDetail: String = "Scooter Display",
   val sohPercent: Float? = null,
   val cycleCount: Int? = null,
   val ratedCycles: Int = 1000,
@@ -170,8 +179,6 @@ data class VehicleHealthSummary(
   val nextServiceKm: Int? = null,
   val serviceIntervalKm: Int = 10000,
   val activeFaultCount: Int? = null,
-  val frontPsi: Float? = null,
-  val rearPsi: Float? = null,
   val frontTreadPct: Int? = null,
   val rearTreadPct: Int? = null,
   val brakePadPct: Int? = null,
@@ -196,7 +203,7 @@ data class HealthScoreResult(
   val score: Int?,
   val label: HealthLabel,
   val liveSignalsCount: Int,
-  val totalSignalsCount: Int = 6,
+  val totalSignalsCount: Int = 5,
 )
 
 data class DiagnosticSnapshot(
@@ -208,6 +215,7 @@ data class DiagnosticSnapshot(
   val thermals: List<ThermalZone> = emptyList(),
   val networkBt: NetworkBluetoothInfo = NetworkBluetoothInfo(),
   val canGrpc: CanGrpcInfo = CanGrpcInfo(),
+  val canProbe: CanProbeResult = CanProbeResult(),
   val services: List<ServiceStatus> = emptyList(),
   val properties: List<PropertyEntry> = emptyList(),
   val battery: BatteryHalInfo = BatteryHalInfo(),
@@ -265,15 +273,7 @@ data class DiagnosticSnapshot(
       }
     }
 
-    // 5. Tire pressure (when TPMS exposed)
-    if (health.frontPsi != null || health.rearPsi != null) {
-      signals++
-      val badFront = health.frontPsi != null && (health.frontPsi < 27f || health.frontPsi > 35f)
-      val badRear = health.rearPsi != null && (health.rearPsi < 30f || health.rearPsi > 39f)
-      if (badFront || badRear) score -= 10
-    }
-
-    // 6. Core MoveOS daemon / gRPC / service readiness
+    // 5. Core scooter connection & system readiness
     if (canGrpc.grpc50005Reachable || services.isNotEmpty()) {
       signals++
       if (!canGrpc.grpc50005Reachable) score -= 15
@@ -306,16 +306,12 @@ data class DiagnosticSnapshot(
 fun buildDefaultSafetyChecks(snapshot: DiagnosticSnapshot?): List<SafetyCheckItem> {
   if (snapshot == null) {
     return listOf(
-      SafetyCheckItem("bms", "Battery & BMS", "Connect to read Battery HAL status", CheckStatus.AWAITING, "HAL / BMS"),
-      SafetyCheckItem("cooling", "Thermal & Cooling", "Awaiting head-unit thermal zones", CheckStatus.AWAITING, "Sysfs"),
-      SafetyCheckItem("motor", "Motor & MCU", "Awaiting VHAL / CAN drivetrain frames", CheckStatus.AWAITING, "BMS/CAN"),
-      SafetyCheckItem("regen", "Regenerative Braking", "Awaiting VHAL regen telemetry", CheckStatus.AWAITING, "BMS/CAN"),
-      SafetyCheckItem("sidestand", "Side-Stand Sensor", "Awaiting VHAL interlock state", CheckStatus.AWAITING, "VHAL"),
-      SafetyCheckItem("brakes", "Brakes & CBS", "Awaiting mechanical/CBS check via CAN", CheckStatus.AWAITING, "VHAL"),
-      SafetyCheckItem("lights", "Headlamp & Indicators", "Awaiting BCM lighting telemetry", CheckStatus.AWAITING, "VHAL"),
-      SafetyCheckItem("tpms", "Tire Pressure (TPMS)", "Awaiting TPMS sensor frames", CheckStatus.AWAITING, "TPMS"),
-      SafetyCheckItem("key", "Key & Immobilizer", "Connect to verify ADB & gRPC auth", CheckStatus.AWAITING, "gRPC/ADB"),
-      SafetyCheckItem("comms", "Modem & Bluetooth", "Connect to inspect radio & BT SoC", CheckStatus.AWAITING, "Sysfs/Prop"),
+      SafetyCheckItem("bms", "Battery Status", "Connect scooter to check charge & health", CheckStatus.AWAITING, "Battery"),
+      SafetyCheckItem("cooling", "Temperatures", "Connect scooter to check sensors", CheckStatus.AWAITING, "Thermal"),
+      SafetyCheckItem("storage", "Memory & Storage", "Connect scooter to check free space", CheckStatus.AWAITING, "System"),
+      SafetyCheckItem("can", "Live CAN Check", "Connect scooter to check live activity", CheckStatus.AWAITING, "CAN"),
+      SafetyCheckItem("key", "Scooter Connection", "Connect scooter to verify link", CheckStatus.AWAITING, "Link"),
+      SafetyCheckItem("comms", "Bluetooth & Wi-Fi", "Connect scooter to check wireless", CheckStatus.AWAITING, "Wireless"),
     )
   }
 
@@ -331,18 +327,32 @@ fun buildDefaultSafetyChecks(snapshot: DiagnosticSnapshot?): List<SafetyCheckIte
     maxTemp < 75f -> CheckStatus.ATTENTION
     else -> CheckStatus.ALERT
   }
-  val motorStatus = when {
-    snapshot.health.motorTempC != null -> if (snapshot.health.motorTempC < 75f) CheckStatus.PASS else CheckStatus.ATTENTION
-    snapshot.services.any { it.name.contains("vehiclehal") && it.running } -> CheckStatus.AWAITING
+  val dataPartition = snapshot.storage.firstOrNull { it.mountPoint == "/data" } ?: snapshot.storage.firstOrNull()
+  val ram = snapshot.ram
+  val storageStatus = when {
+    ram == null && dataPartition == null -> CheckStatus.AWAITING
+    (dataPartition != null && dataPartition.usePercent >= 90) || (ram != null && ram.totalMb > 0 && ram.freeMb * 100 / ram.totalMb < 8) -> CheckStatus.ATTENTION
+    else -> CheckStatus.PASS
+  }
+  val storageDetail = buildList {
+    if (ram != null && ram.totalMb > 0) add("RAM ${ram.freeMb} MB free of ${ram.totalMb} MB")
+    if (dataPartition != null) add("Storage ${dataPartition.available} free (${dataPartition.usePercent}% used)")
+  }.joinToString(" · ").ifBlank { "Not available yet" }
+
+  val canStatus = when {
+    snapshot.canProbe.active -> CheckStatus.PASS
+    snapshot.canGrpc.vcan0Up || snapshot.canGrpc.grpc50005Reachable -> CheckStatus.ATTENTION
     else -> CheckStatus.AWAITING
   }
-  val tpmsStatus = when {
-    snapshot.health.frontPsi != null && snapshot.health.rearPsi != null -> {
-      val ok = snapshot.health.frontPsi in 27f..35f && snapshot.health.rearPsi in 30f..39f
-      if (ok) CheckStatus.PASS else CheckStatus.ATTENTION
-    }
-    else -> CheckStatus.AWAITING
+  val canDetail = when {
+    snapshot.canProbe.active && snapshot.canProbe.seenBatteryIds.isNotEmpty() ->
+      "${snapshot.canProbe.frameCount} frames seen (${snapshot.canProbe.seenBatteryIds.size} battery IDs)"
+    snapshot.canProbe.active ->
+      "${snapshot.canProbe.frameCount} frames seen (no battery IDs matched)"
+    snapshot.canProbe.statusMessage.isNotBlank() -> snapshot.canProbe.statusMessage
+    else -> "No live frames received"
   }
+
   val keyStatus = when {
     snapshot.canGrpc.grpc50005Reachable && snapshot.canGrpc.adb5555Reachable -> CheckStatus.PASS
     snapshot.canGrpc.grpc50005Reachable -> CheckStatus.ATTENTION
@@ -358,53 +368,55 @@ fun buildDefaultSafetyChecks(snapshot: DiagnosticSnapshot?): List<SafetyCheckIte
   return listOf(
     SafetyCheckItem(
       "bms",
-      "Battery & BMS",
-      if (snapshot.battery.levelPct != null) "HAL: ${snapshot.battery.levelPct}% · ${snapshot.battery.health.ifBlank { "Unknown" }}" else "No HAL level reported",
+      "Battery Status",
+      if (snapshot.battery.levelPct != null) {
+        val h = snapshot.battery.health.ifBlank { "Status unknown" }
+        val v = snapshot.battery.voltageMv?.let { " · ${"%.2f".format(Locale.US, it / 1000f)} V" }.orEmpty()
+        "${snapshot.battery.levelPct}% · $h$v"
+      } else {
+        "Not available yet"
+      },
       bmsStatus,
-      "Battery HAL",
+      "Battery",
     ),
     SafetyCheckItem(
       "cooling",
-      "Thermal & Cooling",
-      if (maxTemp != null) "${snapshot.thermals.size} zones · Peak ${"%.1f".format(Locale.US, maxTemp)}°C" else "No thermal zones exposed",
+      "Temperatures",
+      if (maxTemp != null) "${snapshot.thermals.size} sensors · Highest ${"%.1f".format(Locale.US, maxTemp)}°C" else "Not available yet",
       coolingStatus,
-      "Sysfs Thermal",
+      "Thermal",
     ),
     SafetyCheckItem(
-      "motor",
-      "Motor & MCU",
-      if (snapshot.health.motorTempC != null) "Motor ${"%.1f".format(Locale.US, snapshot.health.motorTempC)}°C" else "Awaiting BMS/CAN frames",
-      motorStatus,
-      "BMS/CAN",
+      "storage",
+      "Memory & Storage",
+      storageDetail,
+      storageStatus,
+      "System",
     ),
-    SafetyCheckItem("regen", "Regenerative Braking", "Awaiting VHAL regen status", CheckStatus.AWAITING, "VHAL"),
-    SafetyCheckItem("sidestand", "Side-Stand Sensor", "Awaiting VHAL interlock state", CheckStatus.AWAITING, "VHAL"),
-    SafetyCheckItem("brakes", "Brakes & CBS", "Awaiting CBS sensor telemetry", CheckStatus.AWAITING, "VHAL"),
-    SafetyCheckItem("lights", "Headlamp & Indicators", "Awaiting BCM light bus", CheckStatus.AWAITING, "VHAL"),
     SafetyCheckItem(
-      "tpms",
-      "Tire Pressure (TPMS)",
-      if (snapshot.health.frontPsi != null && snapshot.health.rearPsi != null) {
-        "F ${snapshot.health.frontPsi} PSI · R ${snapshot.health.rearPsi} PSI"
-      } else {
-        "Awaiting TPMS frames"
-      },
-      tpmsStatus,
-      "TPMS",
+      "can",
+      "Live CAN Check",
+      canDetail,
+      canStatus,
+      "CAN",
     ),
     SafetyCheckItem(
       "key",
-      "Key & Immobilizer",
-      "gRPC 50005 ${if (snapshot.canGrpc.grpc50005Reachable) "OK" else "down"} · ADB 5555 ${if (snapshot.canGrpc.adb5555Reachable) "OK" else "closed"}",
+      "Scooter Connection",
+      when {
+        snapshot.canGrpc.grpc50005Reachable && snapshot.canGrpc.adb5555Reachable -> "Connected and ready"
+        snapshot.canGrpc.grpc50005Reachable -> "Connected (limited access)"
+        else -> "Scooter connection lost"
+      },
       keyStatus,
-      "gRPC/ADB",
+      "Link",
     ),
     SafetyCheckItem(
       "comms",
-      "Modem & Bluetooth",
-      "BT ${if (btRunning) "running" else "stopped"} · Wi-Fi ${snapshot.networkBt.wifiIp.ifBlank { "no IP" }}",
+      "Bluetooth & Wi-Fi",
+      "Bluetooth ${if (btRunning) "on" else "off"} · Wi-Fi ${if (snapshot.networkBt.wifiIp.isNotBlank()) "connected" else "off"}",
       commsStatus,
-      "HAL/Props",
+      "Wireless",
     ),
   )
 }
@@ -414,54 +426,75 @@ fun formatHealthReport(
   snapshot: DiagnosticSnapshot?,
   checks: List<SafetyCheckItem>,
 ): String {
-  val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+  val fmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
   val sb = StringBuilder()
-  sb.appendLine("OLA KEY MANAGER - SCOOTER HEALTH REPORT")
+  sb.appendLine("OLA SCOOTER HEALTH REPORT")
   sb.appendLine("Generated: ${fmt.format(Date())}")
-  sb.appendLine("Scooter IP: ${scooterIp ?: "Not connected"}")
-  sb.appendLine("----------------------------------------")
+  sb.appendLine("Status: ${if (scooterIp != null) "Connected" else "Not connected"}")
+  sb.appendLine("========================================")
   if (snapshot == null) {
-    sb.appendLine("Status: No live diagnostic snapshot collected yet.")
+    sb.appendLine()
+    sb.appendLine("No live scooter report yet.")
+    sb.appendLine("Connect your scooter over your phone hotspot and tap Refresh in Health.")
     return sb.toString()
   }
   val score = snapshot.computeHealthScore(checks)
-  sb.appendLine("Health Score: ${score.score?.toString() ?: "--"}/100 (${score.label.display}) [${score.liveSignalsCount}/${score.totalSignalsCount} live signals]")
+  val passCount = checks.count { it.status == CheckStatus.PASS }
+  sb.appendLine("Overall Health: ${score.label.display}${score.score?.let { " ($it/100)" } ?: ""}")
+  sb.appendLine("Checks Passing: $passCount of ${checks.size}")
   sb.appendLine()
-  sb.appendLine("[DEVICE & MOVEOS]")
-  sb.appendLine("Model: ${snapshot.device.model.ifBlank { "Unknown" }}")
-  sb.appendLine("MoveOS / SW Version: ${snapshot.canGrpc.swVersion.ifBlank { snapshot.device.moveOsVersion.ifBlank { "Awaiting gRPC" } }}")
-  sb.appendLine("Build ID: ${snapshot.device.buildId.ifBlank { "Unknown" }}")
-  sb.appendLine("Android / API: ${snapshot.device.androidVersion.ifBlank { "?" }} (API ${snapshot.device.apiLevel.ifBlank { "?" }})")
-  sb.appendLine("Scooter Mode: ${snapshot.device.scooterMode.ifBlank { "Unknown" }} | Root UID: ${snapshot.device.rootUid.ifBlank { "?" }}")
-  sb.appendLine("Kernel: ${snapshot.device.kernel.ifBlank { "Unknown" }}")
-  sb.appendLine("Uptime: ${snapshot.device.uptime.ifBlank { "Unknown" }}")
-  sb.appendLine("SELinux: ${snapshot.device.selinux.ifBlank { "Unknown" }}")
+  sb.appendLine("SCOOTER INFO")
+  sb.appendLine("• Model: ${snapshot.device.model.ifBlank { "Ola S1" }}")
+  sb.appendLine("• Software: ${snapshot.canGrpc.swVersion.ifBlank { snapshot.device.moveOsVersion.ifBlank { "Not reported" } }}")
+  sb.appendLine("• Android: ${snapshot.device.androidVersion.ifBlank { "Unknown" }}")
+  sb.appendLine("• Uptime: ${snapshot.device.uptime.ifBlank { "Unknown" }}")
   sb.appendLine()
-  sb.appendLine("[BATTERY HAL]")
-  sb.appendLine("Charge: ${snapshot.battery.levelPct?.let { "$it%" } ?: "Awaiting HAL"}")
-  sb.appendLine("Voltage: ${snapshot.battery.voltageMv?.let { "${"%.2f".format(Locale.US, it / 1000f)} V ($it mV)" } ?: "Awaiting HAL"}")
-  sb.appendLine("Temperature: ${snapshot.battery.tempC?.let { "${"%.1f".format(Locale.US, it)} C" } ?: "Awaiting HAL"}")
-  sb.appendLine("Health: ${snapshot.battery.health.ifBlank { "Awaiting HAL" }} | Status: ${snapshot.battery.status.ifBlank { "Awaiting HAL" }}")
-  sb.appendLine("BMS Cycles: ${snapshot.health.cycleCount?.toString() ?: "Awaiting BMS/CAN"}")
-  sb.appendLine("BMS SoH: ${snapshot.health.sohPercent?.let { "$it%" } ?: "Awaiting BMS/CAN"}")
-  sb.appendLine("Cell Delta: ${snapshot.health.cellDeltaMv?.let { "$it mV" } ?: "Awaiting BMS/CAN"}")
+  sb.appendLine("BATTERY")
+  sb.appendLine("• Charge: ${snapshot.battery.levelPct?.let { "$it%" } ?: "Not reported"}")
+  sb.appendLine("• Health: ${snapshot.battery.health.ifBlank { "Not reported" }}")
+  sb.appendLine("• Voltage: ${snapshot.battery.voltageMv?.let { "${"%.2f".format(Locale.US, it / 1000f)} V" } ?: "Not reported"}")
+  sb.appendLine("• Temperature: ${snapshot.battery.tempC?.let { "${"%.1f".format(Locale.US, it)}°C" } ?: "Not reported"}")
+  sb.appendLine("• Charging State: ${snapshot.battery.status.ifBlank { "Not reported" }}")
   sb.appendLine()
-  sb.appendLine("[THERMAL ZONES (${snapshot.thermals.size})]")
-  if (snapshot.thermals.isEmpty()) {
-    sb.appendLine("None exposed")
+  sb.appendLine("LIVE CAN CHECK")
+  if (snapshot.canProbe.active) {
+    sb.appendLine("• Activity: Active (${snapshot.canProbe.frameCount} frames received)")
+    if (snapshot.canProbe.seenBatteryIds.isNotEmpty()) {
+      sb.appendLine("• Battery IDs Seen: ${snapshot.canProbe.seenBatteryIds.joinToString(", ")}")
+    }
+    sb.appendLine("• Note: Detailed cell-by-cell battery decoding is not available yet.")
   } else {
-    snapshot.thermals.forEach { sb.appendLine("- ${it.type.ifBlank { it.name }} (${it.name}): ${"%.1f".format(Locale.US, it.tempC)} C") }
+    sb.appendLine("• Activity: ${snapshot.canProbe.statusMessage.ifBlank { "No live frames received" }}")
   }
   sb.appendLine()
-  sb.appendLine("[CAN & HEAD UNIT]")
-  sb.appendLine("gRPC 50005: ${if (snapshot.canGrpc.grpc50005Reachable) "Reachable" else "Unreachable"}")
-  sb.appendLine("ADB 5555: ${if (snapshot.canGrpc.adb5555Reachable) "Reachable" else "Closed"}")
-  sb.appendLine("vcan0: ${if (snapshot.canGrpc.vcan0Up) "UP" else "DOWN"} (${snapshot.canGrpc.vcan0Flags.ifBlank { "n/a" }})")
-  sb.appendLine("cansend: ${snapshot.canGrpc.cansendPath.ifBlank { "Not found" }}")
+  sb.appendLine("TEMPERATURES (${snapshot.thermals.size} sensors)")
+  if (snapshot.thermals.isEmpty()) {
+    sb.appendLine("• No extra temperature sensors reported.")
+  } else {
+    snapshot.thermals.take(8).forEach {
+      sb.appendLine("• ${it.type.ifBlank { it.name }}: ${"%.1f".format(Locale.US, it.tempC)}°C")
+    }
+  }
   sb.appendLine()
-  sb.appendLine("[SAFETY SELF-CHECK]")
+  sb.appendLine("MEMORY & STORAGE")
+  sb.appendLine("• Memory: ${snapshot.ram?.let { "${it.freeMb} MB free / ${it.totalMb} MB total" } ?: "Not reported"}")
+  val mainStorage = snapshot.storage.firstOrNull { it.mountPoint == "/data" } ?: snapshot.storage.firstOrNull()
+  sb.appendLine("• Storage: ${mainStorage?.let { "${it.available} free of ${it.size} (${it.usePercent}% used)" } ?: "Not reported"}")
+  sb.appendLine()
+  sb.appendLine("WIRELESS & CHECKS")
+  sb.appendLine("• Wi-Fi: ${if (snapshot.networkBt.wifiIp.isNotBlank()) "Connected" else "Not connected"}")
+  sb.appendLine("• Bluetooth: ${when (snapshot.networkBt.btEnabled) { true -> "On"; false -> "Off"; null -> "Unknown" }}")
   checks.forEach { c ->
-    sb.appendLine("- [${c.status.name}] ${c.systemName}: ${c.detail} (${c.sourceLabel})")
+    val tag = when (c.status) {
+      CheckStatus.PASS -> "Good"
+      CheckStatus.ATTENTION -> "Check"
+      CheckStatus.ALERT -> "Issue"
+      else -> "Pending"
+    }
+    sb.appendLine("• [$tag] ${c.systemName}: ${c.detail}")
   }
-  return sb.toString()
+  sb.appendLine()
+  sb.appendLine("NOT AVAILABLE FROM SCOOTER YET")
+  sb.appendLine("Cell-by-cell voltages, charge cycle count, pack health %, motor temp, brakes, side stand, and lights are not currently shared by this scooter.")
+  return sb.toString().trimEnd()
 }

@@ -21,6 +21,12 @@ object GrpcWire {
   const val PORT = 50005
   private const val METHOD_PATH = "/wifican.WifiCanRpc/ExecuteADBCommand"
   const val GET_SW_VERSION_PATH = "/wifican.WifiCanRpc/GetSwVersion"
+  const val CAN_DUMP_STREAM_PATH = "/wifican.WifiCanRpc/CanDumpStream"
+  const val MAX_FRAME_SIZE = 4 * 1024 * 1024 // 4 MiB safety cap against malformed frames
+  val BATTERY_CAN_IDS: Set<Int> = setOf(
+    0x120, 0x140, 0x150, 0x160,
+    0x1A4, 0x1A5, 0x1A6, 0x1A7, 0x1A8, 0x1A9, 0x1AA,
+  )
 
   fun writeVarint(value: Int, out: MutableList<Byte>) {
     var v = value
@@ -84,7 +90,7 @@ object GrpcWire {
           val lenPair = readVarint(bytes, pos) ?: break
           pos += lenPair.second
           val len = lenPair.first
-          if (pos + len > bytes.size) break
+          if (len < 0 || len > bytes.size - pos) break
           if (fieldNum == 2) message = String(bytes, pos, len, StandardCharsets.UTF_8)
           pos += len
         }
@@ -114,7 +120,7 @@ object GrpcWire {
           val lenPair = readVarint(bytes, pos) ?: break
           pos += lenPair.second
           val len = lenPair.first
-          if (pos + len > bytes.size) break
+          if (len < 0 || len > bytes.size - pos) break
           val text = String(bytes, pos, len, StandardCharsets.UTF_8)
           if (fieldNum == 1) field1 = text else if (fieldNum == 2) field2 = text
           pos += len
@@ -145,6 +151,7 @@ object GrpcWire {
         ((header[2].toInt() and 0xFF) shl 16) or
         ((header[3].toInt() and 0xFF) shl 8) or
         (header[4].toInt() and 0xFF)
+    if (len < 0 || len > MAX_FRAME_SIZE) return null
     val payload = ByteArray(len)
     if (!readFully(stream, payload)) return null
     return payload
@@ -188,11 +195,81 @@ object GrpcWire {
     val body = Http2UnaryClient.call(out, input, GET_SW_VERSION_PATH, ByteArray(0))
     return decodeStringResponse(body)
   }
+
+  /** Observed stats from a bounded, read-only `CanDumpStream` probe. Never invents decoded metrics. */
+  data class CanStreamSample(
+    val streamResponded: Boolean,
+    val messageCount: Int,
+    val rawBytes: Int,
+    val seenBatteryIds: List<String>,
+    val durationMs: Long,
+  )
+
+  /**
+   * Scans a raw `CanDumpStream` protobuf or SocketCAN payload for 16-byte Linux `can_frame`
+   * blocks (4-byte big-endian ID, 1-byte DLC in 0..8, 3 zero pad bytes, 8-byte data).
+   * Returns only verified matching IDs from [BATTERY_CAN_IDS] without decoding signal values.
+   */
+  fun extractBatteryCanIds(bytes: ByteArray): List<String> {
+    if (bytes.size < 16) return emptyList()
+    val seen = LinkedHashSet<Int>()
+    var i = 0
+    while (i + 16 <= bytes.size) {
+      val b0 = bytes[i].toInt() and 0xFF
+      val b1 = bytes[i + 1].toInt() and 0xFF
+      val b2 = bytes[i + 2].toInt() and 0xFF
+      val b3 = bytes[i + 3].toInt() and 0xFF
+      val dlc = bytes[i + 4].toInt() and 0xFF
+      val pad0 = bytes[i + 5].toInt() and 0xFF
+      val pad1 = bytes[i + 6].toInt() and 0xFF
+      val pad2 = bytes[i + 7].toInt() and 0xFF
+      val canIdBe = (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+      if (dlc in 1..8 && pad0 == 0 && pad1 == 0 && pad2 == 0 && canIdBe in 0..0x7FF) {
+        if (canIdBe in BATTERY_CAN_IDS) seen.add(canIdBe)
+        i += 16
+      } else {
+        i++
+      }
+    }
+    return seen.sorted().map { "0x%03X".format(it) }
+  }
+
+  /** Performs a short bounded server-streaming read against `/wifican.WifiCanRpc/CanDumpStream`. */
+  fun probeCanDumpStreamOverSocket(
+    socket: Socket,
+    maxMessages: Int = 80,
+    maxDurationMs: Long = 1_800L,
+  ): CanStreamSample {
+    val start = System.currentTimeMillis()
+    val out = socket.getOutputStream()
+    val input = socket.getInputStream()
+    val messages = Http2UnaryClient.stream(
+      out = out,
+      input = input,
+      path = CAN_DUMP_STREAM_PATH,
+      protoPayload = ByteArray(0),
+      maxMessages = maxMessages,
+      maxDurationMs = maxDurationMs,
+    )
+    val duration = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+    val totalBytes = messages.sumOf { it.size }
+    val seenIds = LinkedHashSet<String>()
+    messages.forEach { msg -> seenIds.addAll(extractBatteryCanIds(msg)) }
+    return CanStreamSample(
+      streamResponded = messages.isNotEmpty(),
+      messageCount = messages.size,
+      rawBytes = totalBytes,
+      seenBatteryIds = seenIds.toList(),
+      durationMs = duration,
+    )
+  }
 }
 
 private object Http2UnaryClient {
   private val PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray(StandardCharsets.US_ASCII)
   private const val STREAM_ID = 1
+
+  private const val MAX_FRAMES = 512
 
   fun call(out: OutputStream, input: InputStream, path: String, protoPayload: ByteArray): ByteArray {
     out.write(PREFACE)
@@ -203,7 +280,8 @@ private object Http2UnaryClient {
     writeFrame(out, type = 0x0, flags = 0x1 /* END_STREAM */, streamId = STREAM_ID, payload = grpcBody)
 
     var responseBody: ByteArray? = null
-    while (true) {
+    var frameCount = 0
+    while (frameCount++ < MAX_FRAMES) {
       val frame = readFrame(input) ?: break
       when (frame.type) {
         0x0 -> {
@@ -221,6 +299,70 @@ private object Http2UnaryClient {
       }
     }
     return responseBody ?: throw IOException("No response body from gRPC daemon")
+  }
+
+  fun stream(
+    out: OutputStream,
+    input: InputStream,
+    path: String,
+    protoPayload: ByteArray,
+    maxMessages: Int,
+    maxDurationMs: Long,
+  ): List<ByteArray> {
+    out.write(PREFACE)
+    writeFrame(out, type = 0x4, flags = 0, streamId = 0, payload = ByteArray(0))
+    val headerBlock = encodeHeaders(path)
+    writeFrame(out, type = 0x1, flags = 0x4 /* END_HEADERS */, streamId = STREAM_ID, payload = headerBlock)
+    val grpcBody = GrpcWire.wrapGrpcLengthPrefix(protoPayload)
+    writeFrame(out, type = 0x0, flags = 0x1 /* END_STREAM */, streamId = STREAM_ID, payload = grpcBody)
+
+    val deadline = System.currentTimeMillis() + maxDurationMs
+    val messages = ArrayList<ByteArray>()
+    val pending = java.io.ByteArrayOutputStream()
+    var frameCount = 0
+
+    try {
+      while (frameCount++ < MAX_FRAMES && messages.size < maxMessages && System.currentTimeMillis() < deadline) {
+        val frame = readFrame(input) ?: break
+        when (frame.type) {
+          0x0 -> {
+            if (pending.size() + frame.payload.size <= GrpcWire.MAX_FRAME_SIZE) {
+              pending.write(frame.payload)
+              val buf = pending.toByteArray()
+              var off = 0
+              while (off + 5 <= buf.size && messages.size < maxMessages) {
+                val len =
+                  ((buf[off + 1].toInt() and 0xFF) shl 24) or
+                    ((buf[off + 2].toInt() and 0xFF) shl 16) or
+                    ((buf[off + 3].toInt() and 0xFF) shl 8) or
+                    (buf[off + 4].toInt() and 0xFF)
+                if (len < 0 || len > GrpcWire.MAX_FRAME_SIZE) {
+                  off = buf.size
+                  break
+                }
+                if (off + 5 + len > buf.size) break
+                messages.add(buf.copyOfRange(off + 5, off + 5 + len))
+                off += 5 + len
+              }
+              pending.reset()
+              if (off < buf.size) pending.write(buf, off, buf.size - off)
+            }
+            if ((frame.flags and 0x1) != 0) break
+          }
+          0x1 -> {
+            if ((frame.flags and 0x1) != 0) break
+          }
+          0x4 -> {
+            if ((frame.flags and 0x1) == 0) writeFrame(out, type = 0x4, flags = 0x1, streamId = 0, payload = ByteArray(0))
+          }
+          0x7 -> break
+          else -> {}
+        }
+      }
+    } catch (_: IOException) {
+      // Socket timeout or clean disconnect ends the bounded capture window gracefully.
+    }
+    return messages
   }
 
   private data class Frame(val type: Int, val flags: Int, val streamId: Int, val payload: ByteArray)
@@ -249,6 +391,9 @@ private object Http2UnaryClient {
     val flags = header[4].toInt() and 0xFF
     val streamId = ((header[5].toInt() and 0x7F) shl 24) or ((header[6].toInt() and 0xFF) shl 16) or
       ((header[7].toInt() and 0xFF) shl 8) or (header[8].toInt() and 0xFF)
+    if (length < 0 || length > GrpcWire.MAX_FRAME_SIZE) {
+      throw IOException("Invalid HTTP/2 frame length: $length")
+    }
     val payload = ByteArray(length)
     if (!readFully(input, payload)) return null
     return Frame(type, flags, streamId, payload)
@@ -285,7 +430,7 @@ private object Http2UnaryClient {
     val bytes = s.toByteArray(StandardCharsets.US_ASCII)
     val lenBytes = ArrayList<Byte>()
     GrpcWire.writeVarint(bytes.size, lenBytes)
-    out.add(lenBytes[0])
+    out.addAll(lenBytes)
     bytes.forEach { out.add(it) }
   }
 }

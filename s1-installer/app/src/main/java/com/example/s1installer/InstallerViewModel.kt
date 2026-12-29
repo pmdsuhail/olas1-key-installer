@@ -23,6 +23,7 @@ import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,8 +103,10 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch(Dispatchers.IO) {
       _bundle.value = try {
         BundleState.Ready(ensureBundledApk(getApplication()))
-      } catch (e: Exception) {
-        BundleState.Error("Could not prepare Ola Key APK: ${e.message}")
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        BundleState.Error("Key app file isn't included in this version yet.")
       }
       if (_state.value is InstallState.Connected) publish()
     }
@@ -116,25 +119,56 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
       try {
         val ip = withContext(Dispatchers.IO) { findScooter() }
         if (ip == null) {
-          _state.value = InstallState.Failed("Scooter not found. Connect it to this phone's hotspot and retry.", false)
+          _state.value = InstallState.Failed(
+            "Scooter not found. Turn on your phone hotspot, connect your scooter to it, and try again.",
+            false,
+          )
           return@launch
         }
         try {
           client.connect(ip)
-        } catch (e: IOException) {
-          _state.value = InstallState.Failed("Connect failed: ${e.message}", false)
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          _state.value = InstallState.Failed(
+            "Couldn't reach your scooter. Check the hotspot connection and try again.",
+            false,
+          )
           return@launch
         }
         scooterIp = ip
-        if (!client.unlockAdb(client.publicKey())) {
-          _state.value = InstallState.Failed("Could not unlock ADB on the scooter", false)
+        val unlocked = try {
+          // Always generate/load the pairing key on Dispatchers.IO, never on the main thread.
+          client.unlockAdbWithStoredKey()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          scooterIp = null
+          _state.value = InstallState.Failed(
+            "Couldn't finish pairing with your scooter. Please try again.",
+            false,
+          )
+          return@launch
+        }
+        if (!unlocked) {
+          scooterIp = null
+          _state.value = InstallState.Failed(
+            "Scooter didn't accept the connection. Restart your scooter screen and try again.",
+            false,
+          )
           return@launch
         }
         runScan()
         _lastUpdatedMs.value = System.currentTimeMillis()
         refreshDiagnostics()
-      } catch (e: Exception) {
-        _state.value = InstallState.Failed("Connect failed: ${e.message}", false)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        scooterIp = null
+        _state.value = InstallState.Failed(
+          "Something went wrong while connecting. Please try again.",
+          false,
+        )
       }
     }
   }
@@ -162,8 +196,10 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
         _diagnostics.value = snap
         _safetyChecks.value = buildDefaultSafetyChecks(snap)
         _lastUpdatedMs.value = snap.timestampMs
-      } catch (e: Exception) {
-        _notices.tryEmit("Diagnostics refresh failed: ${e.message}")
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        _notices.tryEmit("Couldn't refresh scooter info right now.")
       } finally {
         _isRefreshingDiagnostics.value = false
       }
@@ -180,7 +216,9 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
             _diagnostics.value = it
             _lastUpdatedMs.value = it.timestampMs
           }
-        } catch (_: Exception) {
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
           _diagnostics.value
         }
       } else {
@@ -196,9 +234,9 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
       }
       _isRunningSelfCheck.value = false
       if (currentSnap != null) {
-        _notices.tryEmit("Self-check complete (${targetChecks.count { it.status == CheckStatus.PASS }}/${targetChecks.size} passed)")
+        _notices.tryEmit("Check complete (${targetChecks.count { it.status == CheckStatus.PASS }}/${targetChecks.size} good)")
       } else {
-        _notices.tryEmit("Connect scooter to run live hardware checks")
+        _notices.tryEmit("Connect your scooter to run a live check")
       }
     }
   }
@@ -217,7 +255,7 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
       }
       is KeyPresence.NewerOnScooter -> {
         _state.value = InstallState.Failed(
-          "Scooter has a newer Ola Key (v${p.installedVersionCode}) than bundled (v${p.bundledVersionCode}).",
+          "Your scooter already has a newer Key App installed.",
           true,
         )
         return
@@ -228,58 +266,73 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       try {
         withContext(Dispatchers.IO) { client.installApk(ip, ready.apk.file) }
-        _notices.tryEmit("Ola Key installed")
+        _notices.tryEmit("Key App installed")
         runScan()
-      } catch (e: Exception) {
-        _state.value = InstallState.Failed("Install failed: ${e.message}", true)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        _state.value = InstallState.Failed("Couldn't install the Key App. Please try again.", true)
       }
     }
   }
 
   fun openOlaKey() {
-    runAction("Open Ola Key") { client.launchPackage(OLA_KEY_PACKAGE, OLA_KEY_ACTIVITY) }
+    runAction("Opening Key App") { client.launchPackage(OLA_KEY_PACKAGE, OLA_KEY_ACTIVITY) }
   }
 
   fun exit() {
-    runAction("Return to Ola screen") { client.goHome() }
+    runAction("Returning to scooter screen") { client.goHome() }
   }
 
   fun openApp(packageName: String) {
-    runAction("Open $packageName") { client.launchPackage(packageName) }
+    runAction("Opening app") { client.launchPackage(packageName) }
   }
 
   fun forceStopApp(packageName: String) {
-    runAction("Force stop $packageName") { client.forceStopPackage(packageName) }
+    runAction("Stopping app") { client.forceStopPackage(packageName) }
   }
 
   fun clearAppData(packageName: String) {
-    runAction("Clear data for $packageName") { client.clearAppData(packageName) }
+    runAction("Resetting app") { client.clearAppData(packageName) }
   }
 
   fun grantOverlayPermissions(packageName: String) {
-    runAction("Overlay & Write Settings") { client.grantOverlayPermissions(packageName) }
+    runAction("Display access") { client.grantOverlayPermissions(packageName) }
   }
 
   fun grantHeadUnitPermissions(packageName: String) {
-    runAction("Audio/Location/BT permissions") { client.grantHeadUnitPermissions(packageName) }
+    runAction("App permissions") { client.grantHeadUnitPermissions(packageName) }
   }
 
   fun applyServMode() {
-    runAction("Set scootermode=serv") { client.setScooterModeServ() }
-    if (scooterIp != null) refreshDiagnostics()
+    if (scooterIp == null) {
+      _notices.tryEmit("Connect your scooter first")
+      return
+    }
+    viewModelScope.launch {
+      val ok = try {
+        withContext(Dispatchers.IO) { client.setScooterModeServ() }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        false
+      }
+      _notices.tryEmit(if (ok) "Service mode applied" else "Couldn't apply service mode")
+      refreshDiagnostics()
+    }
   }
 
   fun rebootDashboard() {
-    runAction("Reboot dashboard") { client.rebootDashboard() }
+    runAction("Restarting scooter screen") { client.rebootDashboard() }
   }
 
   fun openSettings(name: String, action: String) {
-    runAction("Open $name") { client.openSettingsAction(action) }
+    runAction("Opening $name") { client.openSettingsAction(action) }
   }
 
   fun captureScreenshot() {
     if (scooterIp == null) {
-      _notices.tryEmit("Connect to the scooter first")
+      _notices.tryEmit("Connect your scooter first")
       return
     }
     if (_isTakingScreenshot.value) return
@@ -290,10 +343,12 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
         if (bytes != null && bytes.isNotEmpty()) {
           _screenshotBytes.value = bytes
         } else {
-          _notices.tryEmit("Screenshot failed or returned empty data")
+          _notices.tryEmit("Couldn't capture the scooter screen")
         }
-      } catch (e: Exception) {
-        _notices.tryEmit("Screenshot error: ${e.message}")
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        _notices.tryEmit("Couldn't capture the scooter screen")
       } finally {
         _isTakingScreenshot.value = false
       }
@@ -310,10 +365,12 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       val ok = try {
         withContext(Dispatchers.IO) { client.uninstallPackage(packageName) }
-      } catch (_: Exception) {
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
         false
       }
-      _notices.tryEmit(if (ok) "Uninstalled $packageName" else "Could not uninstall $packageName")
+      _notices.tryEmit(if (ok) "App removed from scooter" else "Couldn't remove app")
       runScan()
     }
   }
@@ -325,22 +382,30 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun runAction(label: String, block: () -> Boolean) {
     if (scooterIp == null) {
-      _notices.tryEmit("Connect to the scooter first")
+      _notices.tryEmit("Connect your scooter first")
       return
     }
     viewModelScope.launch {
       val ok = try {
         withContext(Dispatchers.IO) { block() }
-      } catch (_: Exception) {
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
         false
       }
-      _notices.tryEmit(if (ok) "$label: done" else "$label: failed")
+      _notices.tryEmit(if (ok) "$label: done" else "$label: couldn't complete")
     }
   }
 
   private suspend fun runScan() {
     val ip = scooterIp ?: return
-    snapshot = withContext(Dispatchers.IO) { scan() }
+    snapshot = try {
+      withContext(Dispatchers.IO) { scan() }
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (_: Throwable) {
+      ScanSnapshot(emptyList(), null, "Couldn't load installed apps")
+    }
     publish(ip)
   }
 
@@ -389,13 +454,32 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
     pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifEmpty { pkg }
 
   suspend fun findScooter(): String? {
-    val prefixes = NetworkInterface.getNetworkInterfaces().toList()
-      .filter { it.isUp && !it.isLoopback }
-      .flatMap { it.inetAddresses.toList() }
-      .filterIsInstance<Inet4Address>()
-      .filter { it.isSiteLocalAddress }
-      .map { it.hostAddress!!.substringBeforeLast('.') }
-      .distinct()
+    val prefixes = try {
+      NetworkInterface.getNetworkInterfaces()
+        ?.toList()
+        .orEmpty()
+        .filter { iface ->
+          try {
+            iface.isUp && !iface.isLoopback
+          } catch (_: Throwable) {
+            false
+          }
+        }
+        .flatMap { iface ->
+          try {
+            iface.inetAddresses?.toList().orEmpty()
+          } catch (_: Throwable) {
+            emptyList()
+          }
+        }
+        .filterIsInstance<Inet4Address>()
+        .filter { it.isSiteLocalAddress }
+        .mapNotNull { it.hostAddress?.substringBeforeLast('.') }
+        .filter { it.isNotBlank() }
+        .distinct()
+    } catch (_: Throwable) {
+      emptyList()
+    }
     for (prefix in prefixes) {
       ScooterDiscovery.sweep(prefix)?.let { return it }
     }
@@ -412,19 +496,19 @@ class InstallerViewModel(app: Application) : AndroidViewModel(app) {
       val tmp = File(context.cacheDir, "s1-key-lite.apk.tmp")
       context.assets.open("s1-key-lite.apk").use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
       target.delete()
-      if (!tmp.renameTo(target)) throw IOException("Could not move prepared APK into place")
+      if (!tmp.renameTo(target)) throw IOException("Could not prepare the Key App file")
       stamp.writeText(installerStamp)
     }
     val info = context.packageManager.getPackageArchiveInfo(target.path, 0)
     if (info == null) {
       target.delete()
       stamp.delete()
-      throw IOException("Bundled asset is not a valid APK - check assets/s1-key-lite.apk")
+      throw IOException("Key App file couldn't be read")
     }
     if (info.packageName != OLA_KEY_PACKAGE) {
       target.delete()
       stamp.delete()
-      throw IOException("Bundled asset is not an Ola Key APK (found ${info.packageName}) - check assets/s1-key-lite.apk")
+      throw IOException("Included file is not a valid Key App")
     }
     return BundledApk(target, info.longVersionCode, info.versionName ?: "?")
   }

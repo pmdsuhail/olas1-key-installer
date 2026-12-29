@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,264 +31,407 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.s1installer.model.CanProbeResult
 import com.example.s1installer.model.CheckStatus
 import com.example.s1installer.model.DiagnosticSnapshot
-import com.example.s1installer.model.RideMode
+import com.example.s1installer.model.HealthLabel
 import com.example.s1installer.model.SafetyCheckItem
 import com.example.s1installer.ui.components.AppIcons
 import com.example.s1installer.ui.components.BadgeTone
-import com.example.s1installer.ui.components.CellBalance14SChart
 import com.example.s1installer.ui.components.HairlineCard
-import com.example.s1installer.ui.components.HairlineProgressBar
 import com.example.s1installer.ui.components.KeyValueRow
 import com.example.s1installer.ui.components.MetricCell
+import com.example.s1installer.ui.components.SecondaryActionButton
 import com.example.s1installer.ui.components.SectionHeader
-import com.example.s1installer.ui.components.SegmentedBatteryBar
 import com.example.s1installer.ui.components.SkeletonBlock
-import com.example.s1installer.ui.components.SohTrendChart
 import com.example.s1installer.ui.components.StatusBadge
 import com.example.s1installer.ui.components.ThermalBarRow
-import com.example.s1installer.ui.theme.AccentEmerald
-import com.example.s1installer.ui.theme.AccentEmeraldBorder
-import com.example.s1installer.ui.theme.AccentEmeraldBright
-import com.example.s1installer.ui.theme.AccentEmeraldSubtle
-import com.example.s1installer.ui.theme.BgCanvas
-import com.example.s1installer.ui.theme.BgElevated
-import com.example.s1installer.ui.theme.BorderHairline
-import com.example.s1installer.ui.theme.DividerSubtle
-import com.example.s1installer.ui.theme.StatusAmber
-import com.example.s1installer.ui.theme.StatusCrimson
-import com.example.s1installer.ui.theme.TextMuted
-import com.example.s1installer.ui.theme.TextPrimary
-import com.example.s1installer.ui.theme.TextSecondary
+import com.example.s1installer.ui.theme.MoveOsThemePalette
 import com.example.s1installer.ui.theme.monoStyle
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun HealthOverviewTab(
   snapshot: DiagnosticSnapshot?,
-  selectedMode: RideMode,
-  onSelectMode: (RideMode) -> Unit,
+  safetyChecks: List<SafetyCheckItem>,
+  isConnected: Boolean,
+  onCopyReport: () -> Unit,
+  onShareReport: () -> Unit,
 ) {
+  val palette = MoveOsThemePalette
   val battery = snapshot?.battery
-  val health = snapshot?.health
   val levelPct = battery?.levelPct
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    // Segmented 20-bar battery gauge + Ride Mode selector
+    // 1. Clean shareable Health Report summary card with Copy & Share buttons
+    HealthReportSummaryCard(
+      snapshot = snapshot,
+      safetyChecks = safetyChecks,
+      isConnected = isConnected,
+      onCopyReport = onCopyReport,
+      onShareReport = onShareReport,
+    )
+
+    // 2. Clean percentage-only Battery Charge readout
     HairlineCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Column {
-          Text("Battery Charge", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+        Column(modifier = Modifier.weight(1f)) {
+          Text("Battery Charge", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
           Text(
-            battery?.status?.ifBlank { "Awaiting HAL" } ?: "Offline",
+            battery?.status?.ifBlank { "Waiting for scooter" } ?: "Connect scooter to read battery",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = palette.textSecondary,
           )
+        }
+        val pctColor = when {
+          levelPct == null -> palette.textMuted
+          levelPct <= 15 -> palette.destructiveFg
+          levelPct <= 30 -> palette.awaitingFg
+          else -> palette.textPrimary
         }
         Text(
           levelPct?.let { "$it%" } ?: "--",
-          style = monoStyle(22f, FontWeight.SemiBold),
-          color = TextPrimary,
+          style = monoStyle(36f, FontWeight.SemiBold, lineHeightSp = 40f),
+          color = pctColor,
         )
       }
-      Spacer(Modifier.height(10.dp))
-      SegmentedBatteryBar(levelPct = levelPct)
-      Spacer(Modifier.height(14.dp))
-      Text("Ride Mode Estimator", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+      if (battery?.voltageMv != null || battery?.tempC != null) {
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          MetricCell(
+            "Voltage",
+            battery.voltageMv?.let { "${"%.2f".format(Locale.US, it / 1000f)} V" } ?: "--",
+            if (battery.voltageMv != null) "Live reading" else "Not available",
+            Modifier.weight(1f),
+          )
+          MetricCell(
+            "Battery Temp",
+            battery.tempC?.let { "${"%.1f".format(Locale.US, it)}°C" } ?: "--",
+            if (battery.tempC != null) "Live reading" else "Not available",
+            Modifier.weight(1f),
+          )
+        }
+      }
+    }
+
+    // 3. Live CAN Check card (strictly honest)
+    LiveCanProbeCard(probe = snapshot?.canProbe, isConnected = isConnected)
+
+    // 4. Real Temperature Sensors (only show actual reported sensors)
+    HairlineCard {
+      SectionHeader("Temperatures")
       Spacer(Modifier.height(8.dp))
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        RideMode.entries.forEach { mode ->
-          val active = mode == selectedMode
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(if (active) AccentEmeraldSubtle else BgElevated)
-              .border(1.dp, if (active) AccentEmeraldBorder else BorderHairline, RoundedCornerShape(8.dp))
-              .clickable { onSelectMode(mode) }
-              .padding(horizontal = 4.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(
-                mode.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) AccentEmeraldBright else TextPrimary,
-                maxLines = 1,
-              )
-              val est = health?.estimatedRangeKm(mode)
-              Text(
-                est?.let { "$it km" } ?: mode.maxSpeedLabel,
-                style = monoStyle(10f),
-                color = if (active) AccentEmeraldBright.copy(alpha = 0.85f) else TextMuted,
-                maxLines = 1,
-              )
-            }
+      val thermals = snapshot?.thermals.orEmpty()
+      if (thermals.isEmpty() && battery?.tempC == null) {
+        Text(
+          "No temperature readings yet. Connect your scooter and tap Refresh.",
+          style = MaterialTheme.typography.bodySmall,
+          color = palette.textMuted,
+        )
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          battery?.tempC?.let {
+            ThermalBarRow("Battery Pack", it, normalMax = 40f, warmMax = 50f, maxScale = 70f)
+          }
+          thermals.take(6).forEach { zone ->
+            ThermalBarRow(
+              label = zone.type.ifBlank { zone.name }.replace("_", " ").replaceFirstChar { it.uppercase() },
+              tempC = zone.tempC,
+              normalMax = 60f,
+              warmMax = 78f,
+              maxScale = 100f,
+            )
           }
         }
       }
-      if (health?.baseRangeNormalKm == null) {
+    }
+  }
+}
+
+@Composable
+private fun HealthReportSummaryCard(
+  snapshot: DiagnosticSnapshot?,
+  safetyChecks: List<SafetyCheckItem>,
+  isConnected: Boolean,
+  onCopyReport: () -> Unit,
+  onShareReport: () -> Unit,
+) {
+  val palette = MoveOsThemePalette
+  val score = remember(snapshot, safetyChecks) { snapshot?.computeHealthScore(safetyChecks) }
+  val passCount = remember(safetyChecks) { safetyChecks.count { it.status == CheckStatus.PASS } }
+  val timeLabel = remember(snapshot?.timestampMs) {
+    snapshot?.timestampMs?.let { SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(it)) }
+  }
+  val mainStorage = snapshot?.storage?.firstOrNull { it.mountPoint == "/data" } ?: snapshot?.storage?.firstOrNull()
+
+  HairlineCard(cornerRadius = 20.dp) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          "Scooter Health Report",
+          style = MaterialTheme.typography.titleMedium,
+          color = palette.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          timeLabel?.let { "Updated $it" } ?: if (isConnected) "Tap Refresh to generate report" else "Offline summary",
+          style = MaterialTheme.typography.bodySmall,
+          color = palette.textMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Spacer(Modifier.size(8.dp))
+      StatusBadge(
+        label = score?.label?.display ?: "Offline",
+        tone = when (score?.label) {
+          HealthLabel.EXCELLENT, HealthLabel.GOOD -> BadgeTone.HEALTHY
+          HealthLabel.CHECK_SOON -> BadgeTone.WARM
+          HealthLabel.ATTENTION -> BadgeTone.HOT
+          else -> BadgeTone.NEUTRAL
+        },
+      )
+    }
+
+    Spacer(Modifier.height(10.dp))
+    HorizontalDivider(color = palette.dividerSubtle)
+    Spacer(Modifier.height(6.dp))
+
+    if (snapshot == null) {
+      Text(
+        "Connect your scooter to fill this card with real battery, temperature, memory, and live CAN readings ready to copy or share.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textSecondary,
+      )
+    } else {
+      KeyValueRow("Scooter", snapshot.device.model.ifBlank { "Ola S1" }, isMono = false)
+      HorizontalDivider(color = palette.dividerSubtle)
+      KeyValueRow(
+        "Software",
+        snapshot.canGrpc.swVersion.ifBlank { snapshot.device.moveOsVersion.ifBlank { "Not reported" } },
+      )
+      HorizontalDivider(color = palette.dividerSubtle)
+      KeyValueRow(
+        "Battery",
+        buildList {
+          snapshot.battery.levelPct?.let { add("$it%") }
+          snapshot.battery.health.ifBlank { null }?.let { add(it) }
+          snapshot.battery.tempC?.let { add("${"%.1f".format(Locale.US, it)}°C") }
+        }.joinToString(" · ").ifBlank { "Not reported" },
+      )
+      HorizontalDivider(color = palette.dividerSubtle)
+      KeyValueRow(
+        "Live CAN Check",
+        if (snapshot.canProbe.active) "Active (${snapshot.canProbe.frameCount} frames)" else "No live frames",
+        valueColor = if (snapshot.canProbe.active) palette.connectedFg else palette.textSecondary,
+        isMono = false,
+      )
+      HorizontalDivider(color = palette.dividerSubtle)
+      KeyValueRow(
+        "Memory / Storage",
+        buildList {
+          snapshot.ram?.let { add("${it.freeMb} MB RAM free") }
+          mainStorage?.let { add("${it.available} free") }
+        }.joinToString(" · ").ifBlank { "Not reported" },
+      )
+      HorizontalDivider(color = palette.dividerSubtle)
+      KeyValueRow(
+        "Checks Passing",
+        "$passCount of ${safetyChecks.size}",
+        valueColor = if (passCount == safetyChecks.size && safetyChecks.isNotEmpty()) palette.connectedFg else palette.textPrimary,
+      )
+      Spacer(Modifier.height(8.dp))
+      Text(
+        "Not available from scooter yet: cell-by-cell voltages, charge cycles, pack health %, motor temp, brakes, side stand, and lights.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textMuted,
+      )
+    }
+
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      SecondaryActionButton(
+        label = "Copy",
+        onClick = onCopyReport,
+        icon = AppIcons.Copy,
+        modifier = Modifier
+          .weight(1f)
+          .testTag("copy_health_report_button"),
+      )
+      SecondaryActionButton(
+        label = "Share",
+        onClick = onShareReport,
+        icon = AppIcons.Share,
+        modifier = Modifier
+          .weight(1f)
+          .testTag("share_health_report_button"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun LiveCanProbeCard(
+  probe: CanProbeResult?,
+  isConnected: Boolean,
+) {
+  val palette = MoveOsThemePalette
+  HairlineCard {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        "Live CAN Check",
+        style = MaterialTheme.typography.titleMedium,
+        color = palette.textPrimary,
+        modifier = Modifier.weight(1f),
+      )
+      StatusBadge(
+        label = when {
+          probe == null || (!isConnected && !probe.active) -> "Offline"
+          probe.active -> "Active"
+          else -> "No frames"
+        },
+        tone = when {
+          probe?.active == true -> BadgeTone.HEALTHY
+          isConnected -> BadgeTone.WARM
+          else -> BadgeTone.NEUTRAL
+        },
+      )
+    }
+    Spacer(Modifier.height(8.dp))
+    if (probe == null || (!isConnected && !probe.active)) {
+      Text(
+        "Connect your scooter to check whether live battery data is flowing.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textMuted,
+      )
+    } else {
+      Text(
+        probe.statusMessage.ifBlank { "No live frames received during this check." },
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textSecondary,
+      )
+      if (probe.active) {
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          MetricCell("Frames Seen", "${probe.frameCount}", probe.source.ifBlank { "Live check" }, Modifier.weight(1f))
+          MetricCell(
+            "Battery IDs",
+            if (probe.seenBatteryIds.isNotEmpty()) "${probe.seenBatteryIds.size}" else "0",
+            if (probe.seenBatteryIds.isNotEmpty()) probe.seenBatteryIds.take(3).joinToString(", ") else "None matched",
+            Modifier.weight(1f),
+          )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
-          "Estimated range shows Awaiting VHAL until BMS remaining-range telemetry is bridged.",
+          "Live frames are detected, but exact cell-by-cell battery health decoding is not included yet so no guessed numbers are shown.",
           style = MaterialTheme.typography.bodySmall,
-          color = TextMuted,
+          color = palette.textMuted,
         )
       }
-    }
-
-    // Key battery facts
-    HairlineCard {
-      SectionHeader("Key Battery Facts")
-      Spacer(Modifier.height(8.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell("State of Health", health?.sohPercent?.let { "${"%.1f".format(Locale.US, it)}%" } ?: "--", if (health?.sohPercent != null) "BMS reported" else "Awaiting BMS/CAN", Modifier.weight(1f))
-        MetricCell("Charge Cycles", health?.cycleCount?.let { "$it" } ?: "--", if (health?.cycleCount != null) "of ${health.ratedCycles}" else "Awaiting BMS/CAN", Modifier.weight(1f))
-      }
-      Spacer(Modifier.height(8.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell("Usable Capacity", health?.usableCapacityKwh?.let { "${"%.2f".format(Locale.US, it)} kWh" } ?: "--", if (health?.usableCapacityKwh != null) "Measured" else "Awaiting BMS/CAN", Modifier.weight(1f))
-        MetricCell("Cell Balance", health?.cellDeltaMv?.let { "$it mV" } ?: "--", if (health?.cellDeltaMv != null) "Δ max-min" else "Awaiting BMS/CAN", Modifier.weight(1f))
-      }
-      Spacer(Modifier.height(8.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell(
-          "Pack Voltage",
-          battery?.voltageMv?.let { "${"%.2f".format(Locale.US, it / 1000f)} V" } ?: "--",
-          if (battery?.voltageMv != null) "HAL (${battery.voltageMv} mV)" else "Awaiting HAL",
-          Modifier.weight(1f),
-        )
-        MetricCell(
-          "Battery Temp",
-          (health?.batteryTempC ?: battery?.tempC)?.let { "${"%.1f".format(Locale.US, it)}°C" } ?: "--",
-          if (battery?.tempC != null) "HAL thermal" else "Awaiting BMS/HAL",
-          Modifier.weight(1f),
-        )
-      }
-    }
-
-    // Temperatures + Power stats
-    HairlineCard {
-      SectionHeader("Thermal Overview")
-      Spacer(Modifier.height(10.dp))
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ThermalBarRow("Electric Motor", health?.motorTempC, normalMax = 65f, warmMax = 90f, maxScale = 120f)
-        ThermalBarRow("Controller (MCU)", health?.mcuTempC, normalMax = 60f, warmMax = 80f, maxScale = 100f)
-        ThermalBarRow("Battery Pack", health?.batteryTempC ?: battery?.tempC, normalMax = 40f, warmMax = 50f, maxScale = 70f, awaitingLabel = "Awaiting BMS/HAL")
-        ThermalBarRow("Onboard Charger (OBC)", health?.obcTempC, normalMax = 55f, warmMax = 75f, maxScale = 95f)
-        ThermalBarRow("Ambient Air", health?.ambientTempC, normalMax = 38f, warmMax = 45f, maxScale = 60f, awaitingLabel = "Awaiting VHAL")
-      }
-      Spacer(Modifier.height(12.dp))
-      HorizontalDivider(color = DividerSubtle)
-      Spacer(Modifier.height(10.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell("Peak Power", health?.peakPowerKw?.let { "${"%.1f".format(Locale.US, it)} kW" } ?: "--", "Awaiting VHAL", Modifier.weight(1f))
-        MetricCell("Torque", health?.torqueNm?.let { "$it Nm" } ?: "--", "Awaiting VHAL", Modifier.weight(1f))
-        MetricCell("Regen Avg", health?.regenAvgPct?.let { "${"%.0f".format(Locale.US, it)}%" } ?: "--", "Awaiting VHAL", Modifier.weight(1f))
-      }
-    }
-
-    // Tires & Brakes
-    HairlineCard {
-      SectionHeader("Tires & Brakes")
-      Spacer(Modifier.height(10.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell(
-          "Front Tire",
-          health?.frontPsi?.let { "${"%.1f".format(Locale.US, it)} PSI" } ?: "--",
-          if (health?.frontPsi != null) "Target 29–33 PSI" else "Awaiting TPMS",
-          Modifier.weight(1f),
-        )
-        MetricCell(
-          "Rear Tire",
-          health?.rearPsi?.let { "${"%.1f".format(Locale.US, it)} PSI" } ?: "--",
-          if (health?.rearPsi != null) "Target 32–36 PSI" else "Awaiting TPMS",
-          Modifier.weight(1f),
-        )
-      }
-      Spacer(Modifier.height(10.dp))
-      KeyValueRow("Front / Rear Tread", if (health?.frontTreadPct != null && health.rearTreadPct != null) "${health.frontTreadPct}% / ${health.rearTreadPct}%" else "Awaiting inspection", valueColor = TextSecondary)
-      Spacer(Modifier.height(6.dp))
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Brake Pads Estimate", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text(health?.brakePadPct?.let { "$it% left" } ?: "Awaiting VHAL", style = monoStyle(12f), color = TextMuted)
-      }
-      Spacer(Modifier.height(4.dp))
-      HairlineProgressBar(fraction = health?.brakePadPct?.let { it / 100f })
-    }
-
-    // Ownership & Savings
-    HairlineCard {
-      SectionHeader("Ownership & Savings")
-      Spacer(Modifier.height(6.dp))
-      KeyValueRow("Est. Fuel Saved vs Petrol", health?.fuelSavedInr?.let { "INR $it" } ?: "Awaiting VHAL", valueColor = if (health?.fuelSavedInr != null) AccentEmeraldBright else TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("CO2 Avoided", health?.co2AvoidedKg?.let { "${"%.1f".format(Locale.US, it)} kg" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Regen Energy Recovered", health?.regenRecoveredKwh?.let { "${"%.1f".format(Locale.US, it)} kWh" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Avg Efficiency", health?.avgEfficiencyWhKm?.let { "${"%.0f".format(Locale.US, it)} Wh/km" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Next Service", health?.nextServiceKm?.let { "$it km" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Warranty Status", health?.warrantyStatus ?: "Verify in Ola app", valueColor = TextMuted, isMono = false)
     }
   }
 }
 
 @Composable
 fun BatteryChargeTab(snapshot: DiagnosticSnapshot?) {
-  val liveSoc = snapshot?.battery?.levelPct
+  val palette = MoveOsThemePalette
+  val battery = snapshot?.battery
+  val liveSoc = battery?.levelPct
   var useHypercharger by remember { mutableStateOf(false) }
   var targetPct by remember { mutableIntStateOf(80) }
   var manualSoc by remember(liveSoc) { mutableFloatStateOf((liveSoc ?: 35).toFloat()) }
-  var selectedCell by remember { mutableStateOf<Int?>(null) }
 
   val packKwh = snapshot?.health?.usableCapacityKwh ?: 4.0f
   val chargerKw = if (useHypercharger) 3.2f else 0.75f
   val tariffInrPerKwh = 8.0f
   val deltaPct = (targetPct - manualSoc.roundToInt()).coerceAtLeast(0)
   val rawKwh = packKwh * (deltaPct / 100f)
-  val kwhWithLoss = rawKwh * 1.08f // ~8% AC/DC conversion loss
+  val kwhWithLoss = rawKwh * 1.08f
   val minutesNeeded = ((kwhWithLoss / chargerKw) * 60f).roundToInt()
   val hrs = minutesNeeded / 60
   val mins = minutesNeeded % 60
   val estCostInr = kwhWithLoss * tariffInrPerKwh
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    // Interactive Charging Time & Cost Estimator
+    // Real Battery Details card (no empty fake SoH/Cycle/Cell widgets)
+    HairlineCard {
+      SectionHeader("Real Battery Readings")
+      Spacer(Modifier.height(6.dp))
+      if (battery == null || (battery.levelPct == null && battery.voltageMv == null && battery.health.isBlank())) {
+        Text(
+          "Connect your scooter to see real battery charge, voltage, temperature, and charging status.",
+          style = MaterialTheme.typography.bodySmall,
+          color = palette.textMuted,
+        )
+      } else {
+        KeyValueRow("Charge", battery.levelPct?.let { "$it%" } ?: "Not reported")
+        HorizontalDivider(color = palette.dividerSubtle)
+        KeyValueRow("Health Status", battery.health.ifBlank { "Not reported" }, isMono = false)
+        HorizontalDivider(color = palette.dividerSubtle)
+        KeyValueRow("Voltage", battery.voltageMv?.let { "${"%.2f".format(Locale.US, it / 1000f)} V" } ?: "Not reported")
+        HorizontalDivider(color = palette.dividerSubtle)
+        KeyValueRow("Temperature", battery.tempC?.let { "${"%.1f".format(Locale.US, it)}°C" } ?: "Not reported")
+        HorizontalDivider(color = palette.dividerSubtle)
+        KeyValueRow("Charging State", battery.status.ifBlank { "Not reported" }, isMono = false)
+        if (battery.plugged.isNotBlank()) {
+          HorizontalDivider(color = palette.dividerSubtle)
+          KeyValueRow("Power Source", battery.plugged, isMono = false)
+        }
+      }
+      Spacer(Modifier.height(10.dp))
+      Text(
+        "Detailed cell-by-cell voltages, charge cycle count, and 6-month wear history are not currently provided by the scooter or decoded yet.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textMuted,
+      )
+    }
+
+    // Live CAN battery stream probe
+    LiveCanProbeCard(probe = snapshot?.canProbe, isConnected = snapshot != null)
+
+    // Handy offline/live Charging Time Calculator
     HairlineCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text("Charge Time & Cost Estimator", style = MaterialTheme.typography.titleMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+        Text("Charging Estimator", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
         StatusBadge(
-          label = if (liveSoc != null) "Live SoC" else "Manual SoC",
+          label = if (liveSoc != null) "Live %" else "Calculator",
           tone = if (liveSoc != null) BadgeTone.HEALTHY else BadgeTone.NEUTRAL,
         )
       }
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         SelectorChip(
-          label = "Home 750W AC",
+          label = "Home Charger",
           selected = !useHypercharger,
           onClick = { useHypercharger = false },
           modifier = Modifier.weight(1f),
         )
         SelectorChip(
-          label = "Hyper 3.2kW DC",
+          label = "Fast Charger",
           selected = useHypercharger,
           onClick = { useHypercharger = true },
           modifier = Modifier.weight(1f),
@@ -297,7 +441,7 @@ fun BatteryChargeTab(snapshot: DiagnosticSnapshot?) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(80, 90, 100).forEach { pct ->
           SelectorChip(
-            label = "Target $pct%",
+            label = "To $pct%",
             selected = targetPct == pct,
             onClick = { targetPct = pct },
             modifier = Modifier.weight(1f),
@@ -306,117 +450,37 @@ fun BatteryChargeTab(snapshot: DiagnosticSnapshot?) {
       }
       Spacer(Modifier.height(10.dp))
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Current Charge", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text("${manualSoc.roundToInt()}% -> $targetPct%", style = monoStyle(12.5f, FontWeight.SemiBold), color = TextPrimary)
+        Text("Current Charge", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        Text("${manualSoc.roundToInt()}% → $targetPct%", style = monoStyle(12.5f, FontWeight.SemiBold), color = palette.textPrimary)
       }
       Slider(
         value = manualSoc,
         onValueChange = { manualSoc = it },
         valueRange = 0f..100f,
         colors = SliderDefaults.colors(
-          thumbColor = AccentEmeraldBright,
-          activeTrackColor = AccentEmerald,
-          inactiveTrackColor = BgElevated,
+          thumbColor = palette.accent,
+          activeTrackColor = palette.accent,
+          inactiveTrackColor = palette.bgElevated,
         ),
       )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCell("Est. Time", if (deltaPct == 0) "Charged" else "${hrs}h ${mins}m", "${chargerKw} kW rate", Modifier.weight(1f))
-        MetricCell("Energy Added", "${"%.2f".format(Locale.US, kwhWithLoss)} kWh", "Incl. ~8% loss", Modifier.weight(1f))
-        MetricCell("Est. Cost", "INR ${"%.0f".format(Locale.US, estCostInr)}", "@ INR 8/kWh", Modifier.weight(1f))
-      }
-    }
-
-    // Last charge session
-    HairlineCard {
-      SectionHeader("Last Charge Session")
-      Spacer(Modifier.height(6.dp))
-      val last = snapshot?.health?.lastChargeSession
-      if (last == null) {
-        Text("Awaiting BMS/CAN · Session history is not exposed by stock head-unit ADB.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-      } else {
-        KeyValueRow("Range", "${last.startPct}% -> ${last.endPct}%")
-        KeyValueRow("Energy Added", "${"%.2f".format(Locale.US, last.energyAddedKwh)} kWh")
-        KeyValueRow("Duration", "${last.durationMin} min")
-        KeyValueRow("Charger", last.chargerLabel, isMono = false)
-      }
-    }
-
-    // 6-Month Battery Health Trend
-    HairlineCard {
-      SectionHeader("6-Month Battery Health Trend")
-      Spacer(Modifier.height(8.dp))
-      SohTrendChart(history = snapshot?.health?.sohHistory.orEmpty())
-    }
-
-    // 14-Cell Group Balance Visualizer (14S)
-    HairlineCard {
-      Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("14-Cell Group Balance (14S)", style = MaterialTheme.typography.titleMedium, color = TextPrimary, modifier = Modifier.weight(1f))
-        Text(
-          snapshot?.health?.cellDeltaMv?.let { "Δ $it mV" } ?: "Δ -- mV",
-          style = monoStyle(12f, FontWeight.SemiBold),
-          color = TextMuted,
-        )
-      }
-      Spacer(Modifier.height(10.dp))
-      CellBalance14SChart(
-        cells = snapshot?.health?.cellVoltagesMv.orEmpty(),
-        selectedCell = selectedCell,
-        onSelectCell = { selectedCell = it },
-      )
-    }
-  }
-}
-
-@Composable
-fun MotorDriveTab(snapshot: DiagnosticSnapshot?) {
-  val health = snapshot?.health
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    HairlineCard {
-      SectionHeader("6-Sensor Thermal Monitoring")
-      Spacer(Modifier.height(10.dp))
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ThermalBarRow("Electric Motor", health?.motorTempC, normalMax = 65f, warmMax = 90f, maxScale = 120f)
-        ThermalBarRow("MCU / Inverter", health?.mcuTempC, normalMax = 60f, warmMax = 80f, maxScale = 100f)
-        ThermalBarRow("Battery Pack", health?.batteryTempC ?: snapshot?.battery?.tempC, normalMax = 40f, warmMax = 50f, maxScale = 70f, awaitingLabel = "Awaiting BMS/HAL")
-        ThermalBarRow("Onboard Charger (OBC)", health?.obcTempC, normalMax = 55f, warmMax = 75f, maxScale = 95f)
-        ThermalBarRow("Dashboard CPU / SoC", health?.cpuTempC, normalMax = 60f, warmMax = 78f, maxScale = 100f, awaitingLabel = "No thermal zone")
-        ThermalBarRow("Cellular Modem", health?.modemTempC, normalMax = 55f, warmMax = 72f, maxScale = 95f, awaitingLabel = "No thermal zone")
-      }
-    }
-
-    HairlineCard {
-      SectionHeader("Ride Mode Usage Mix")
-      Spacer(Modifier.height(8.dp))
-      val mix = health?.rideModeMix
-      if (mix == null) {
-        HairlineProgressBar(fraction = null, height = 10.dp)
-        Spacer(Modifier.height(8.dp))
-        Text("Awaiting VHAL · Mode distribution requires vehicle trip telemetry.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-      } else {
-        Row(modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
-          Box(Modifier.weight(mix.ecoPct.coerceAtLeast(1f)).height(10.dp).background(AccentEmeraldBright))
-          Box(Modifier.weight(mix.normalPct.coerceAtLeast(1f)).height(10.dp).background(AccentEmerald))
-          Box(Modifier.weight(mix.sportPct.coerceAtLeast(1f)).height(10.dp).background(StatusAmber))
-          Box(Modifier.weight(mix.hyperPct.coerceAtLeast(1f)).height(10.dp).background(StatusCrimson))
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 330.dp
+        if (narrow) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              MetricCell("Est. Time", if (deltaPct == 0) "Full" else "${hrs}h ${mins}m", "$chargerKw kW", Modifier.weight(1f))
+              MetricCell("Energy", "${"%.2f".format(Locale.US, kwhWithLoss)} kWh", "Approx.", Modifier.weight(1f))
+            }
+            MetricCell("Est. Cost", "₹${"%.0f".format(Locale.US, estCostInr)}", "At ₹8 per unit", Modifier.fillMaxWidth())
+          }
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            MetricCell("Est. Time", if (deltaPct == 0) "Full" else "${hrs}h ${mins}m", "$chargerKw kW", Modifier.weight(1f))
+            MetricCell("Energy", "${"%.2f".format(Locale.US, kwhWithLoss)} kWh", "Approx.", Modifier.weight(1f))
+            MetricCell("Est. Cost", "₹${"%.0f".format(Locale.US, estCostInr)}", "At ₹8/unit", Modifier.weight(1f))
+          }
         }
       }
-    }
-
-    HairlineCard {
-      SectionHeader("Drivetrain & Trip Stats")
-      Spacer(Modifier.height(6.dp))
-      KeyValueRow("Odometer", health?.odometerKm?.let { "$it km" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Trip A", health?.tripAKm?.let { "${"%.1f".format(Locale.US, it)} km" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Avg Efficiency", health?.avgEfficiencyWhKm?.let { "${"%.0f".format(Locale.US, it)} Wh/km" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Regen Energy Recovered", health?.regenRecoveredKwh?.let { "${"%.1f".format(Locale.US, it)} kWh" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Top Speed Recorded", health?.topSpeedKmh?.let { "$it km/h" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Drivetrain Condition", if (health?.motorTempC != null) "Active monitoring" else "Awaiting BMS/CAN", valueColor = TextSecondary, isMono = false)
     }
   }
 }
@@ -427,7 +491,7 @@ fun ChecksServiceTab(
   checks: List<SafetyCheckItem>,
   isRunningSelfCheck: Boolean,
 ) {
-  val health = snapshot?.health
+  val palette = MoveOsThemePalette
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     HairlineCard {
       Row(
@@ -435,17 +499,19 @@ fun ChecksServiceTab(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text("10-System Safety Self-Check", style = MaterialTheme.typography.titleMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+        Text("Scooter Checks", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
         val passCount = checks.count { it.status == CheckStatus.PASS }
         StatusBadge(
-          label = if (isRunningSelfCheck) "Scanning" else "$passCount/${checks.size} Pass",
-          tone = if (passCount >= 3 && !isRunningSelfCheck) BadgeTone.HEALTHY else BadgeTone.NEUTRAL,
+          label = if (isRunningSelfCheck) "Checking" else "$passCount/${checks.size} Good",
+          tone = if (passCount >= 4 && !isRunningSelfCheck) BadgeTone.HEALTHY else BadgeTone.NEUTRAL,
         )
       }
       Spacer(Modifier.height(10.dp))
       checks.forEachIndexed { idx, item ->
         Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -453,48 +519,52 @@ fun ChecksServiceTab(
             SkeletonBlock(modifier = Modifier.size(20.dp), height = 20.dp, cornerRadius = 10.dp)
           } else {
             val (icon, tint) = when (item.status) {
-              CheckStatus.PASS -> AppIcons.CheckCircle to AccentEmeraldBright
-              CheckStatus.ATTENTION -> AppIcons.AlertTriangle to StatusAmber
-              CheckStatus.ALERT -> AppIcons.XCircle to StatusCrimson
-              else -> AppIcons.Clock to TextMuted
+              CheckStatus.PASS -> AppIcons.CheckCircle to palette.connectedFg
+              CheckStatus.ATTENTION -> AppIcons.AlertTriangle to palette.awaitingFg
+              CheckStatus.ALERT -> AppIcons.XCircle to palette.destructiveFg
+              else -> AppIcons.Clock to palette.textMuted
             }
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
           }
           Column(modifier = Modifier.weight(1f)) {
-            Text(item.systemName, style = MaterialTheme.typography.labelLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.systemName, style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.status == CheckStatus.RUNNING) {
               Spacer(Modifier.height(4.dp))
               SkeletonBlock(modifier = Modifier.fillMaxWidth(0.75f), height = 10.dp)
             } else {
-              Text(item.detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              Text(item.detail, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
           }
-          Text(item.sourceLabel, style = monoStyle(10f), color = TextMuted)
+          Text(item.sourceLabel, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
         }
-        if (idx < checks.lastIndex) HorizontalDivider(color = DividerSubtle)
+        if (idx < checks.lastIndex) HorizontalDivider(color = palette.dividerSubtle)
       }
     }
 
     HairlineCard {
-      SectionHeader("Maintenance & Service")
-      Spacer(Modifier.height(8.dp))
-      val serviceFraction = if (health?.odometerKm != null && health.nextServiceKm != null && health.serviceIntervalKm > 0) {
-        ((health.serviceIntervalKm - health.nextServiceKm).toFloat() / health.serviceIntervalKm.toFloat()).coerceIn(0f, 1f)
-      } else null
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Next Service Progress", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text(health?.nextServiceKm?.let { "$it km left" } ?: "Awaiting VHAL", style = monoStyle(12f), color = TextMuted)
-      }
+      SectionHeader("Not Available Yet")
       Spacer(Modifier.height(6.dp))
-      HairlineProgressBar(fraction = serviceFraction)
-      Spacer(Modifier.height(10.dp))
-      KeyValueRow("Tire Tread (F / R)", if (health?.frontTreadPct != null && health.rearTreadPct != null) "${health.frontTreadPct}% / ${health.rearTreadPct}%" else "Awaiting inspection", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Brake Pad Wear", health?.brakePadPct?.let { "$it% remaining" } ?: "Awaiting VHAL", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Active Faults", health?.activeFaultCount?.toString() ?: "Awaiting BMS/CAN", valueColor = TextMuted)
-      HorizontalDivider(color = DividerSubtle)
-      KeyValueRow("Warranty", health?.warrantyStatus ?: "Check Ola Electric app", valueColor = TextMuted, isMono = false)
+      Text(
+        "This scooter does not currently share the following readings over the connection, so they are left out instead of showing empty placeholders:",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textSecondary,
+      )
+      Spacer(Modifier.height(8.dp))
+      Text(
+        "• Individual battery cell voltages & balance\n" +
+          "• Charge cycle count & pack health %\n" +
+          "• Motor & charger temperatures\n" +
+          "• Brake pad wear, side stand & lights\n" +
+          "• Ride history, odometer & range estimate",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textMuted,
+      )
+      if (snapshot != null && snapshot.device.uptime.isNotBlank()) {
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = palette.dividerSubtle)
+        Spacer(Modifier.height(6.dp))
+        KeyValueRow("Dashboard Uptime", snapshot.device.uptime)
+      }
     }
   }
 }
@@ -506,12 +576,13 @@ private fun SelectorChip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val palette = MoveOsThemePalette
   Box(
     modifier = modifier
       .heightIn(min = 48.dp)
-      .clip(RoundedCornerShape(8.dp))
-      .background(if (selected) AccentEmeraldSubtle else BgCanvas)
-      .border(1.dp, if (selected) AccentEmeraldBorder else BorderHairline, RoundedCornerShape(8.dp))
+      .clip(RoundedCornerShape(12.dp))
+      .background(if (selected) palette.accentSoft else palette.bgElevated)
+      .border(1.dp, if (selected) palette.accentBorder else palette.borderHairline, RoundedCornerShape(12.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 8.dp),
     contentAlignment = Alignment.Center,
@@ -519,7 +590,7 @@ private fun SelectorChip(
     Text(
       label,
       style = MaterialTheme.typography.labelMedium,
-      color = if (selected) AccentEmeraldBright else TextSecondary,
+      color = if (selected) palette.accent else palette.textSecondary,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )

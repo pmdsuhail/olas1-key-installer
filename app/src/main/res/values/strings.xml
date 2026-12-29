@@ -1,11 +1,3 @@
 <resources>
-    <string name="app_name">S1 Key</string>
-    <string name="notification_channel_name">BLE Key Receiver</string>
-    <string name="notification_channel_desc">Keeps the Bluetooth LE GATT server active for the ESP32 remote key.</string>
-    <string name="notification_title_listening">S1 Key BLE Receiver Active</string>
-    <string name="notification_title_idle">S1 Key Idle</string>
-    <string name="action_stop_service">Stop</string>
-    <string name="tab_monitor">Monitor</string>
-    <string name="tab_auth">Key &amp; Auth</string>
-    <string name="tab_bridge">Bridge</string>
+    <string name="app_name">Ola Key Manager</string>
 </resources>

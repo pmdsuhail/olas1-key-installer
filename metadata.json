@@ -1,1 +1,1 @@
-{"name":"S1 Key","description":"Lightweight BLE GATT receiver and authenticated unlock bridge for Ola S1 Pro (MoveOS 5 / Android 10) paired with an ESP32 remote key.","requestFramePermissions":[],"majorCapabilities":[]}
+{"name":"Ola Key Manager","description":"Connect to your Ola scooter, install or open the key app, check battery and scooter health, and manage scooter apps.","requestFramePermissions":[],"majorCapabilities":[]}

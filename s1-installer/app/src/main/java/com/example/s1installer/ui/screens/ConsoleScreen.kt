@@ -16,14 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -51,15 +48,8 @@ import com.example.s1installer.ui.components.HairlineCard
 import com.example.s1installer.ui.components.PrimaryActionButton
 import com.example.s1installer.ui.components.SecondaryActionButton
 import com.example.s1installer.ui.components.StatusBadge
-import com.example.s1installer.ui.theme.AccentEmeraldBright
-import com.example.s1installer.ui.theme.BgCanvas
-import com.example.s1installer.ui.theme.BgElevated
-import com.example.s1installer.ui.theme.BorderHairline
-import com.example.s1installer.ui.theme.DividerSubtle
-import com.example.s1installer.ui.theme.StatusCrimson
-import com.example.s1installer.ui.theme.TextMuted
-import com.example.s1installer.ui.theme.TextPrimary
-import com.example.s1installer.ui.theme.TextSecondary
+import com.example.s1installer.ui.components.TintedIconCircle
+import com.example.s1installer.ui.theme.MoveOsThemePalette
 import com.example.s1installer.ui.theme.monoStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -86,7 +76,10 @@ fun ConsoleScreen(
   viewModel: InstallerViewModel,
   terminal: AdbTerminalViewModel,
   state: InstallState,
+  onBack: () -> Unit = {},
+  modifier: Modifier = Modifier,
 ) {
+  val palette = MoveOsThemePalette
   val log by terminal.log.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -112,36 +105,64 @@ fun ConsoleScreen(
   }
 
   Column(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    HairlineCard {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      SecondaryActionButton(
+        label = "Back",
+        onClick = onBack,
+        icon = AppIcons.ChevronLeft,
+      )
+      Text(
+        "Console",
+        style = MaterialTheme.typography.titleMedium,
+        color = palette.textPrimary,
+      )
+    }
+
+    HairlineCard(cornerRadius = 22.dp) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(AppIcons.Terminal, contentDescription = null, tint = AccentEmeraldBright, modifier = Modifier.size(18.dp))
-          Text("Root Shell Console", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          TintedIconCircle(
+            icon = AppIcons.Terminal,
+            tint = palette.accent,
+            containerColor = palette.accentSoft,
+            borderColor = palette.accentBorder,
+            size = 40.dp,
+            iconSize = 18.dp,
+          )
+          Text("Root Shell Console", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
         }
         StatusBadge(
           label = if (state is InstallState.Connected) state.ip else "Offline",
           tone = if (state is InstallState.Connected) BadgeTone.HEALTHY else BadgeTone.NEUTRAL,
         )
       }
-      Spacer(Modifier.height(6.dp))
+      Spacer(Modifier.height(8.dp))
       Text(
         "Base64-wrapped gRPC ExecuteADBCommand (:50005). Scan bytes: ${viewModel.lastScanBytes}",
         style = monoStyle(11.5f),
-        color = TextMuted,
+        color = palette.textMuted,
       )
       sweepResult?.let {
         Spacer(Modifier.height(4.dp))
-        Text("Last sweep: $it", style = monoStyle(11.5f), color = TextSecondary)
+        Text("Last sweep: $it", style = monoStyle(11.5f), color = palette.textSecondary)
       }
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,7 +177,7 @@ fun ConsoleScreen(
             }
           },
           enabled = !sweeping && !viewModel.isBusy(),
-          icon = AppIcons.Wifi,
+          icon = AppIcons.Hotspot,
         )
         SecondaryActionButton(
           label = "Clear",
@@ -176,9 +197,8 @@ fun ConsoleScreen(
       }
     }
 
-    // Quick preset chips
     HairlineCard {
-      Text("Quick Presets", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+      Text("Quick Presets", style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
       Spacer(Modifier.height(8.dp))
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -188,9 +208,9 @@ fun ConsoleScreen(
           Box(
             modifier = Modifier
               .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(BgElevated)
-              .border(1.dp, BorderHairline, RoundedCornerShape(8.dp))
+              .clip(RoundedCornerShape(999.dp))
+              .background(palette.bgElevated)
+              .border(1.dp, palette.borderHairline, RoundedCornerShape(999.dp))
               .clickable(enabled = !running) {
                 command = preset.command
                 running = true
@@ -199,10 +219,10 @@ fun ConsoleScreen(
                   running = false
                 }
               }
-              .padding(horizontal = 12.dp),
+              .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
           ) {
-            Text(preset.label, style = monoStyle(12f, FontWeight.Medium), color = TextPrimary)
+            Text(preset.label, style = monoStyle(12f, FontWeight.Medium), color = palette.textPrimary)
           }
         }
       }
@@ -215,16 +235,16 @@ fun ConsoleScreen(
         OutlinedTextField(
           value = command,
           onValueChange = { command = it },
-          placeholder = { Text("Enter shell command", style = monoStyle(12.5f), color = TextMuted) },
+          placeholder = { Text("Enter shell command", style = monoStyle(12.5f), color = palette.textMuted) },
           singleLine = true,
-          textStyle = monoStyle(12.5f).copy(color = TextPrimary),
-          shape = RoundedCornerShape(8.dp),
+          textStyle = monoStyle(12.5f).copy(color = palette.textPrimary),
+          shape = RoundedCornerShape(12.dp),
           colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = BorderHairline,
-            unfocusedBorderColor = BorderHairline,
-            focusedContainerColor = BgCanvas,
-            unfocusedContainerColor = BgCanvas,
-            cursorColor = AccentEmeraldBright,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.borderHairline,
+            focusedContainerColor = palette.bgElevated,
+            unfocusedContainerColor = palette.bgElevated,
+            cursorColor = palette.accent,
           ),
           modifier = Modifier.weight(1f),
         )
@@ -241,18 +261,18 @@ fun ConsoleScreen(
               }
             }
           },
+          loading = running,
           enabled = command.isNotBlank() && !running,
         )
       }
     }
 
-    // Monospace output card
-    HairlineCard(containerColor = BgCanvas) {
+    HairlineCard(containerColor = palette.consoleBg) {
       if (log.isEmpty()) {
         Text(
           "No commands executed yet. Tap a preset chip or enter a shell command above.",
           style = monoStyle(12f),
-          color = TextMuted,
+          color = palette.textMuted,
           modifier = Modifier.padding(vertical = 12.dp),
         )
       } else {
@@ -268,22 +288,22 @@ fun ConsoleScreen(
                   Text(
                     "${fmt.format(Date(entry.timestampMs))}  $ ${entry.command}",
                     style = monoStyle(11.5f, FontWeight.SemiBold),
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                   )
                   Text(
                     if (entry.success) "OK" else "ERR",
                     style = monoStyle(10.5f, FontWeight.SemiBold),
-                    color = if (entry.success) AccentEmeraldBright else StatusCrimson,
+                    color = if (entry.success) palette.connectedFg else palette.destructiveFg,
                   )
                 }
                 Text(
                   entry.resultText.ifBlank { "(empty output)" },
                   style = monoStyle(11.5f),
-                  color = if (entry.success) TextSecondary else StatusCrimson,
+                  color = if (entry.success) palette.textSecondary else palette.destructiveFg,
                 )
               }
-              if (idx < log.lastIndex) HorizontalDivider(color = DividerSubtle)
+              if (idx < log.lastIndex) HorizontalDivider(color = palette.dividerSubtle)
             }
           }
         }

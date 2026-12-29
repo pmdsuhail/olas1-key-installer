@@ -1,11 +1,12 @@
 package com.example.s1installer.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,20 +58,10 @@ import com.example.s1installer.ui.components.PrimaryActionButton
 import com.example.s1installer.ui.components.SecondaryActionButton
 import com.example.s1installer.ui.components.SkeletonBlock
 import com.example.s1installer.ui.components.StatusBadge
-import com.example.s1installer.ui.theme.BgCanvas
-import com.example.s1installer.ui.theme.BgElevated
-import com.example.s1installer.ui.theme.BgSurface
-import com.example.s1installer.ui.theme.BorderHairline
-import com.example.s1installer.ui.theme.DividerSubtle
+import com.example.s1installer.ui.components.TintedIconCircle
 import com.example.s1installer.ui.theme.MotionEase
 import com.example.s1installer.ui.theme.MotionFastMs
-import com.example.s1installer.ui.theme.StatusAmber
-import com.example.s1installer.ui.theme.StatusCrimson
-import com.example.s1installer.ui.theme.StatusCrimsonBorder
-import com.example.s1installer.ui.theme.StatusCrimsonSubtle
-import com.example.s1installer.ui.theme.TextMuted
-import com.example.s1installer.ui.theme.TextPrimary
-import com.example.s1installer.ui.theme.TextSecondary
+import com.example.s1installer.ui.theme.MoveOsThemePalette
 import com.example.s1installer.ui.theme.monoStyle
 
 @Composable
@@ -85,6 +77,7 @@ fun AppsScreen(
   onClearData: (String) -> Unit,
   onUninstall: (String) -> Unit,
 ) {
+  val palette = MoveOsThemePalette
   val connected = state as? InstallState.Connected
   val isScanning = state is InstallState.Rescanning
   var query by remember { mutableStateOf("") }
@@ -104,29 +97,46 @@ fun AppsScreen(
     modifier = Modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = 16.dp, vertical = 14.dp),
+      .padding(horizontal = 14.dp, vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    HairlineCard {
+    HairlineCard(cornerRadius = 22.dp) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("Third-Party Apps", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-          Text(
-            if (connected != null) "${connected.installedApps.size} packages via pm list packages -3 -f" else "Connect scooter to browse apps",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          TintedIconCircle(
+            icon = AppIcons.Grid,
+            tint = palette.accent,
+            containerColor = palette.accentSoft,
+            borderColor = palette.accentBorder,
+            size = 40.dp,
+            iconSize = 18.dp,
           )
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Scooter Apps", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+            Text(
+              if (connected != null) "${connected.installedApps.size} apps on your scooter" else "Connect to see your apps",
+              style = MaterialTheme.typography.bodySmall,
+              color = palette.textSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
         Spacer(Modifier.width(8.dp))
         if (connected != null) {
           PrimaryActionButton(
-            label = "Rescan",
+            label = "Refresh",
             onClick = onRescan,
             enabled = !isBusy,
+            loading = isScanning,
             icon = AppIcons.Refresh,
           )
         } else {
@@ -134,7 +144,7 @@ fun AppsScreen(
             label = "Connect",
             onClick = onConnect,
             enabled = !isBusy,
-            icon = AppIcons.Wifi,
+            icon = AppIcons.Hotspot,
           )
         }
       }
@@ -144,18 +154,18 @@ fun AppsScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Search name or package ID", color = TextMuted) },
-          leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp)) },
+          placeholder = { Text("Search apps", color = palette.textMuted) },
+          leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(16.dp)) },
           singleLine = true,
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(12.dp),
           colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = BorderHairline,
-            unfocusedBorderColor = BorderHairline,
-            focusedContainerColor = BgElevated,
-            unfocusedContainerColor = BgElevated,
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            cursorColor = TextPrimary,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.borderHairline,
+            focusedContainerColor = palette.bgElevated,
+            unfocusedContainerColor = palette.bgElevated,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            cursorColor = palette.accent,
           ),
           modifier = Modifier.fillMaxWidth(),
         )
@@ -176,28 +186,28 @@ fun AppsScreen(
     } else if (connected == null) {
       HairlineCard {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("No scooter connected", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+          Text("No scooter connected", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
           Text(
-            "Once connected over the phone hotspot, you can launch, force stop, grant overlay & head-unit permissions, clear data, or uninstall any sideloaded package.",
+            "Connect your scooter using your phone hotspot to open, stop, update permissions, reset, or remove apps.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = palette.textSecondary,
           )
         }
       }
     } else if (connected.keyPresence is KeyPresence.ScanFailed) {
-      HairlineCard(borderColor = StatusCrimsonBorder, containerColor = StatusCrimsonSubtle) {
+      HairlineCard(borderColor = palette.destructiveBorder, containerColor = palette.destructiveBg) {
         Text(
-          "Package scan failed: ${connected.keyPresence.reason}",
+          "Couldn't load your apps. Please tap Refresh to try again.",
           style = MaterialTheme.typography.bodySmall,
-          color = StatusCrimson,
+          color = palette.destructiveFg,
         )
       }
     } else if (filteredApps.isEmpty()) {
       HairlineCard {
         Text(
-          if (query.isBlank()) "No third-party packages found on the scooter." else "No packages match \"$query\".",
+          if (query.isBlank()) "No extra apps installed on your scooter yet." else "No apps match \"$query\".",
           style = MaterialTheme.typography.bodySmall,
-          color = TextMuted,
+          color = palette.textMuted,
         )
       }
     } else {
@@ -214,7 +224,7 @@ fun AppsScreen(
                   Text(
                     app.label,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -225,7 +235,7 @@ fun AppsScreen(
                 Text(
                   app.packageName,
                   style = monoStyle(11.5f),
-                  color = TextSecondary,
+                  color = palette.textSecondary,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -249,7 +259,7 @@ fun AppsScreen(
             }
           }
           if (idx < filteredApps.lastIndex) {
-            HorizontalDivider(color = DividerSubtle, thickness = 1.dp)
+            HorizontalDivider(color = palette.dividerSubtle, thickness = 1.dp)
           }
         }
       }
@@ -261,16 +271,20 @@ fun AppsScreen(
       onDismissRequest = { managingApp = null },
       properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+      // Preserve MutableTransitionState so the Manage dialog animates in reliably on open.
+      val transitionState = remember(app.packageName) {
+        MutableTransitionState(false).apply { targetState = true }
+      }
       AnimatedVisibility(
-        visible = true,
+        visibleState = transitionState,
         enter = fadeIn(tween(MotionFastMs, easing = MotionEase)) + scaleIn(initialScale = 0.96f, animationSpec = tween(MotionFastMs, easing = MotionEase)),
         exit = fadeOut(tween(MotionFastMs)) + scaleOut(targetScale = 0.96f, animationSpec = tween(MotionFastMs)),
       ) {
         Surface(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-          shape = RoundedCornerShape(12.dp),
-          color = BgSurface,
-          border = BorderStroke(1.dp, BorderHairline),
+          shape = RoundedCornerShape(20.dp),
+          color = palette.bgSurface,
+          border = BorderStroke(1.dp, palette.borderHairline),
           shadowElevation = 0.dp,
         ) {
           Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -280,32 +294,25 @@ fun AppsScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Column(modifier = Modifier.weight(1f)) {
-                Text(app.label, style = MaterialTheme.typography.titleLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(app.packageName, style = monoStyle(11.5f), color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.label, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.packageName, style = monoStyle(11.5f), color = palette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               Box(
                 modifier = Modifier
                   .size(48.dp)
-                  .clip(RoundedCornerShape(8.dp))
+                  .clip(RoundedCornerShape(12.dp))
                   .clickable { managingApp = null },
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(AppIcons.Close, contentDescription = "Close", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
               }
             }
-            Text(
-              app.apkPath,
-              style = monoStyle(10.5f),
-              color = TextMuted,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-            HorizontalDivider(color = DividerSubtle)
+            HorizontalDivider(color = palette.dividerSubtle)
 
             ManageActionRow(
               icon = AppIcons.ExternalLink,
-              title = "Launch App",
-              subtitle = "Start main launcher activity",
+              title = "Open App",
+              subtitle = "Launch on your scooter screen",
               onClick = {
                 managingApp = null
                 onOpenApp(app.packageName)
@@ -313,8 +320,8 @@ fun AppsScreen(
             )
             ManageActionRow(
               icon = AppIcons.Power,
-              title = "Force Stop",
-              subtitle = "am force-stop ${app.packageName}",
+              title = "Stop App",
+              subtitle = "Close this app if it's stuck",
               onClick = {
                 managingApp = null
                 onForceStop(app.packageName)
@@ -322,8 +329,8 @@ fun AppsScreen(
             )
             ManageActionRow(
               icon = AppIcons.Sliders,
-              title = "Grant Overlay & Write Settings",
-              subtitle = "appops set SYSTEM_ALERT_WINDOW / WRITE_SETTINGS",
+              title = "Allow Display & Settings",
+              subtitle = "Let app show overlays and adjust settings",
               onClick = {
                 managingApp = null
                 onGrantOverlay(app.packageName)
@@ -331,8 +338,8 @@ fun AppsScreen(
             )
             ManageActionRow(
               icon = AppIcons.ShieldCheck,
-              title = "Grant Audio, Location & BT",
-              subtitle = "pm grant head-unit runtime permissions",
+              title = "Allow Audio, Location & BT",
+              subtitle = "Turn on common permissions for this app",
               onClick = {
                 managingApp = null
                 onGrantPermissions(app.packageName)
@@ -340,9 +347,9 @@ fun AppsScreen(
             )
             ManageActionRow(
               icon = AppIcons.Refresh,
-              title = "Clear App Data",
-              subtitle = "pm clear (resets app state)",
-              accent = StatusAmber,
+              title = "Reset App",
+              subtitle = "Clear saved settings and app data",
+              accent = palette.awaitingFg,
               onClick = {
                 managingApp = null
                 confirmClear = app
@@ -350,9 +357,9 @@ fun AppsScreen(
             )
             ManageActionRow(
               icon = AppIcons.Trash,
-              title = "Uninstall Package",
-              subtitle = "pm uninstall from head unit",
-              accent = StatusCrimson,
+              title = "Remove App",
+              subtitle = "Uninstall from your scooter",
+              accent = palette.destructiveFg,
               onClick = {
                 managingApp = null
                 confirmUninstall = app
@@ -366,37 +373,37 @@ fun AppsScreen(
 
   confirmClear?.let { app ->
     AlertDialog(
-      containerColor = BgSurface,
-      titleContentColor = TextPrimary,
-      textContentColor = TextSecondary,
+      containerColor = palette.bgSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
       onDismissRequest = { confirmClear = null },
-      title = { Text("Clear data for ${app.label}?") },
-      text = { Text("This runs pm clear on ${app.packageName} and wipes its local settings and cached data.") },
+      title = { Text("Reset ${app.label}?") },
+      text = { Text("This clears saved settings and data for ${app.label}.") },
       confirmButton = {
         TextButton(onClick = {
           confirmClear = null
           onClearData(app.packageName)
-        }) { Text("Clear data", color = StatusAmber) }
+        }) { Text("Reset", color = palette.awaitingFg) }
       },
-      dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Cancel", color = TextSecondary) } },
+      dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Cancel", color = palette.textSecondary) } },
     )
   }
 
   confirmUninstall?.let { app ->
     AlertDialog(
-      containerColor = BgSurface,
-      titleContentColor = TextPrimary,
-      textContentColor = TextSecondary,
+      containerColor = palette.bgSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
       onDismissRequest = { confirmUninstall = null },
-      title = { Text("Uninstall ${app.label}?") },
-      text = { Text("Removes ${app.packageName} from the scooter head unit. This cannot be undone.") },
+      title = { Text("Remove ${app.label}?") },
+      text = { Text("This removes ${app.label} from your scooter. You can install it again later.") },
       confirmButton = {
         TextButton(onClick = {
           confirmUninstall = null
           onUninstall(app.packageName)
-        }) { Text("Uninstall", color = StatusCrimson) }
+        }) { Text("Remove", color = palette.destructiveFg) }
       },
-      dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Cancel", color = TextSecondary) } },
+      dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Cancel", color = palette.textSecondary) } },
     )
   }
 }
@@ -406,26 +413,28 @@ private fun ManageActionRow(
   icon: ImageVector,
   title: String,
   subtitle: String,
-  accent: androidx.compose.ui.graphics.Color = TextPrimary,
+  accent: Color? = null,
   onClick: () -> Unit,
 ) {
+  val palette = MoveOsThemePalette
+  val fg = accent ?: palette.textPrimary
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .heightIn(min = 52.dp)
-      .clip(RoundedCornerShape(8.dp))
-      .background(BgCanvas)
-      .border(1.dp, BorderHairline, RoundedCornerShape(8.dp))
+      .clip(RoundedCornerShape(12.dp))
+      .background(palette.bgElevated)
+      .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
     Column(modifier = Modifier.weight(1f)) {
-      Text(title, style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(subtitle, style = monoStyle(10.5f), color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    Icon(AppIcons.ChevronRight, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+    Icon(AppIcons.ChevronRight, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(16.dp))
   }
 }

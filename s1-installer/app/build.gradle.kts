@@ -23,6 +23,7 @@ android {
     targetCompatibility = JavaVersion.VERSION_11
   }
   buildFeatures { compose = true }
+  testOptions { unitTests { isIncludeAndroidResources = true } }
   // Sideload-only phone tool; targetSdk 29 matches s1-key-lite.
   lint { disable += "ExpiredTargetSdkVersion" }
   packaging { resources { excludes += setOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties") } }
@@ -40,4 +41,12 @@ dependencies {
   implementation(libs.dadb)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  testImplementation(platform(libs.androidx.compose.bom))
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  testImplementation(libs.androidx.core)
+  testImplementation(libs.androidx.junit)
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.robolectric)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

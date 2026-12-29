@@ -41,3 +41,22 @@ s1-key.zip
 Thumbs.db
 .vscode/
 .idea/
+
+# Android/Gradle build artifacts and local config
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+*.log
+
+# Unrelated workspace projects (keep local only)
+/.agents/
+/Key enclouser/
+/esp32-key-remote/
+/s1-installer/
+/s1-key-lite/
+/s1-key/
+/# advanced console*
+/Download the complete project handoff*
+/New Text Document.txt

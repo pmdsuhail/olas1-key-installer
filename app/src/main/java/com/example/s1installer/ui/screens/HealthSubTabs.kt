@@ -524,7 +524,13 @@ fun ChecksServiceTab(
               CheckStatus.ALERT -> AppIcons.XCircle to palette.destructiveFg
               else -> AppIcons.Clock to palette.textMuted
             }
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            val statusLabel = when (item.status) {
+              CheckStatus.PASS -> "Pass"
+              CheckStatus.ATTENTION -> "Needs attention"
+              CheckStatus.ALERT -> "Alert"
+              else -> "Pending"
+            }
+            Icon(icon, contentDescription = statusLabel, tint = tint, modifier = Modifier.size(18.dp))
           }
           Column(modifier = Modifier.weight(1f)) {
             Text(item.systemName, style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

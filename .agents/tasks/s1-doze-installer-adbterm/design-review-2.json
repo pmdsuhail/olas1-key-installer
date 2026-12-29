@@ -1,1 +1,0 @@
-{"verdict": "APPROVED", "findings": [{"severity": "NIT", "section": "3.2", "issue": "AdminGate code snippet omits the Log.w placeholder-hash warning described in the prose.", "fix": "Add a Log.w in check() when PASSWORD_HASH_HEX equals the placeholder hash."}], "reviewDoc": "d:\\Ola s1 pro key\\.agents\\tasks\\s1-doze-installer-adbterm\\design-review-2.md"}
